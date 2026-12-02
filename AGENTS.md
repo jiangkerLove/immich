@@ -33,3 +33,11 @@
 |------|------|
 | rust-dev | `dev-rust` |
 | 上游 / 源头 | `main` |
+
+## Upstream monorepo notes
+
+Immich monorepo layout still applies for non-Rust work: `server/`, `web/`, `mobile/`, `native/`, `machine-learning/`, `e2e/`, `packages/`, `open-api/`, `i18n/`, `docs/`. Before changing code in those trees, read that folder's `AGENTS.md` when present.
+
+- Prefer mise tasks for upstream package builds/tests: `mise //<dir>:<task>`.
+- Do not hand-edit generated OpenAPI/SDK/query artifacts under `open-api/`, `packages/sdk/`, `mobile/generated/`, or `server/src/queries/*.sql`.
+- Only edit `i18n/en.json` for new strings; other locales come from Weblate.

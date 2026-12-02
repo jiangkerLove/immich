@@ -12,7 +12,12 @@ class MemoryRepository extends DatabaseAccessor<Drift> with $MemoryRepositoryMix
 
   Drift get _db => attachedDatabase;
 
-  Future<List<Memory>> getAll(String ownerId, {bool onlyToday = true, bool onlyFavorites = false}) async {
+  Future<List<Memory>> getAll(
+    String ownerId, {
+    bool onlyToday = true,
+    bool onlyFavorites = false,
+    bool birthdaysFirst = false,
+  }) async {
     final query =
         _db.select(_db.memoryEntity).join([
             innerJoin(_db.memoryAssetEntity, _db.memoryAssetEntity.memoryId.equalsExp(_db.memoryEntity.id)),
@@ -38,29 +43,30 @@ class MemoryRepository extends DatabaseAccessor<Drift> with $MemoryRepositoryMix
       query.where(_db.memoryEntity.hideAt.isNull() | _db.memoryEntity.hideAt.isBiggerOrEqualValue(localUtc));
     }
 
-    query.orderBy([OrderingTerm.desc(_db.memoryEntity.memoryAt), OrderingTerm.asc(_db.remoteAssetEntity.createdAt)]);
+    query.orderBy([
+      if (birthdaysFirst) OrderingTerm.desc(_db.memoryEntity.type.equalsValue(MemoryTypeEnum.birthday)),
+      OrderingTerm.asc(_db.memoryEntity.showAt.isNull()),
+      OrderingTerm.desc(_db.memoryEntity.showAt),
+      OrderingTerm.desc(_db.memoryEntity.memoryAt),
+      OrderingTerm.asc(_db.remoteAssetEntity.createdAt),
+    ]);
 
     final rows = await query.get();
     if (rows.isEmpty) {
       return const [];
     }
 
-    final Map<String, Memory> memoriesMap = {};
+    final memories = <String, ({MemoryEntityData memory, List<RemoteAsset> assets})>{};
 
     for (final row in rows) {
       final memory = row.readTable(_db.memoryEntity);
       final asset = row.readTable(_db.remoteAssetEntity);
 
-      final existingMemory = memoriesMap[memory.id];
-      if (existingMemory != null) {
-        existingMemory.assets.add(asset.toDto());
-      } else {
-        final assets = [asset.toDto()];
-        memoriesMap[memory.id] = memory.toDto().copyWith(assets: assets);
-      }
+      final entry = memories.putIfAbsent(memory.id, () => (memory: memory, assets: []));
+      entry.assets.add(asset.toDto());
     }
 
-    return memoriesMap.values.toList(growable: false);
+    return memories.values.map((e) => e.memory.toDto().copyWith(assets: e.assets)).toList(growable: false);
   }
 
   Future<Memory?> get(String memoryId) async {
@@ -97,6 +103,10 @@ class MemoryRepository extends DatabaseAccessor<Drift> with $MemoryRepositoryMix
 
   Future<int> getCount() {
     return _db.managers.memoryEntity.count();
+  }
+
+  Stream<void> watchChanges() {
+    return _db.tableUpdates(TableUpdateQuery.onAllTables([_db.memoryEntity, _db.memoryAssetEntity]));
   }
 }
 

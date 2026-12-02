@@ -1,14 +1,15 @@
 import { Injectable } from '@nestjs/common';
-import { Kysely, OrderByDirection, Selectable, ShallowDehydrateObject, sql } from 'kysely';
+import { sql, type Kysely, type OrderByDirection, type Selectable, type ShallowDehydrateObject } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
-import { columns } from 'src/database';
-import { DummyValue, GenerateSql } from 'src/decorators';
-import { MapAsset } from 'src/dtos/asset-response.dto';
-import { SearchFilter, SearchOrder } from 'src/dtos/search.dto';
-import { AssetStatus, AssetType, AssetVisibility, VectorIndex } from 'src/enum';
-import { probes } from 'src/repositories/database.repository';
-import { DB } from 'src/schema';
-import { AssetExifTable } from 'src/schema/tables/asset-exif.table';
+import z from 'zod';
+import { columns } from 'src/database.js';
+import { DummyValue, GenerateSql } from 'src/decorators.js';
+import { MapAsset } from 'src/dtos/asset-response.dto.js';
+import { SearchFilter, SearchOrder } from 'src/dtos/search.dto.js';
+import { AssetStatus, AssetType, AssetVisibility, VectorIndex } from 'src/enum.js';
+import { probes } from 'src/repositories/database.repository.js';
+import { DB } from 'src/schema/index.js';
+import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import {
   anyUuid,
   searchAssetBuilder,
@@ -19,9 +20,8 @@ import {
   searchStatisticsV3Examples,
   withExifInner,
   withSearchOrder,
-} from 'src/utils/database';
-import { paginationHelper, PaginationOptions } from 'src/utils/pagination';
-import z from 'zod';
+} from 'src/utils/database.js';
+import { paginationHelper, type PaginationOptions } from 'src/utils/pagination.js';
 
 export interface SearchAssetIdOptions {
   checksum?: Buffer;
@@ -294,6 +294,9 @@ export class SearchRepository {
     return searchAssetBuilderLegacy(this.db, options)
       .select(columns.searchAsset)
       .$call(withExifInner)
+      .$if(options.visibility !== AssetVisibility.Hidden, (qb) =>
+        qb.where('asset.visibility', '!=', sql.lit(AssetVisibility.Hidden)),
+      )
       .where('asset_exif.fileSizeInByte', '>', options.minFileSize || 0)
       .orderBy('asset_exif.fileSizeInByte', orderDirection)
       .limit(size)
@@ -315,7 +318,7 @@ export class SearchRepository {
     ],
   })
   searchSmart(pagination: SearchPaginationOptions, options: SmartSearchOptions) {
-    if (!z.int().min(1).max(1000).safeParse(pagination.size).success) {
+    if (!z.int().min(1).max(1000).validate(pagination.size)) {
       throw new Error(`Invalid value for 'size': ${pagination.size}`);
     }
 
@@ -351,7 +354,7 @@ export class SearchRepository {
     ],
   })
   searchFaces({ clusterGroupId, embedding, numResults, maxDistance, hasPerson, minBirthDate }: FaceEmbeddingSearch) {
-    if (!z.int().min(1).max(1000).safeParse(numResults).success) {
+    if (!z.int().min(1).max(1000).validate(numResults)) {
       throw new Error(`Invalid value for 'numResults': ${numResults}`);
     }
 
