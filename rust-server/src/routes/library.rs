@@ -16,7 +16,10 @@ pub fn router() -> Router<AppState> {
         .route("/api/libraries/{id}", put(update_library_handler))
         .route("/api/libraries/{id}", patch(patch_library_handler))
         .route("/api/libraries/{id}", delete(delete_library_handler))
-        .route("/api/libraries/{id}/validate", post(validate_library_handler))
+        .route(
+            "/api/libraries/{id}/validate",
+            post(validate_library_handler),
+        )
         .route(
             "/api/libraries/{id}/statistics",
             get(get_library_statistics_handler),

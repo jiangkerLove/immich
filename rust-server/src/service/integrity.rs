@@ -148,6 +148,7 @@ impl IntegrityService {
             file_name: Some(file_name),
             cache_control: crate::utils::file_response::CacheControl::PrivateWithoutCache,
             range: None,
+            allow_cross_origin: false,
         })
         .await
     }

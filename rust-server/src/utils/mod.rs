@@ -31,6 +31,7 @@ pub mod preferences;
 pub mod profile_image;
 pub mod query;
 pub mod repo_metrics;
+pub mod request;
 pub mod response;
 pub mod search;
 pub mod search_cursor;

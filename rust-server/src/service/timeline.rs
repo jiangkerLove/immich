@@ -30,6 +30,7 @@ pub struct TimeBucketQuery {
     pub order_by: Option<String>,
     pub visibility: Option<String>,
     pub with_coordinates: Option<String>,
+    pub has_coordinates: Option<String>,
     pub bbox: Option<String>,
 }
 
@@ -141,6 +142,11 @@ impl TimelineService {
 
         let bbox = query.bbox.as_deref().map(parse_bbox).transpose()?;
 
+        let mut has_coordinates = parse_bool(&query.has_coordinates);
+        if auth.shared_link.as_ref().is_some_and(|sl| !sl.show_exif) {
+            has_coordinates = None;
+        }
+
         let is_trashed = parse_bool(&query.is_trashed).unwrap_or(false);
         let visibility = query.visibility.clone();
 
@@ -180,6 +186,7 @@ impl TimelineService {
             tag_id: query.tag_id,
             person_id,
             bbox,
+            has_coordinates,
             is_favorite: parse_bool(&query.is_favorite),
             is_trashed,
             visibility,

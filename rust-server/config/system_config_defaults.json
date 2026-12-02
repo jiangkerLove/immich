@@ -194,13 +194,15 @@
       "format": "webp",
       "size": 250,
       "quality": 80,
-      "progressive": false
+      "progressive": false,
+      "effort": "medium"
     },
     "preview": {
       "format": "jpeg",
       "size": 1440,
       "quality": 80,
-      "progressive": false
+      "progressive": false,
+      "effort": "medium"
     },
     "colorspace": "p3",
     "extractEmbedded": false,
@@ -208,7 +210,8 @@
       "enabled": false,
       "format": "jpeg",
       "quality": 80,
-      "progressive": false
+      "progressive": false,
+      "effort": "medium"
     }
   },
   "newVersionCheck": {

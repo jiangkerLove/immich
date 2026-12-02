@@ -12,6 +12,12 @@ pub fn router() -> Router<AppState> {
         .route("/api/assets", post(upload_asset_handler))
         .route("/api/assets/{id}/original", get(download_original_handler))
         .route("/api/assets/{id}/thumbnail", get(view_thumbnail_handler))
-        .route("/api/assets/{id}/video/playback", get(playback_video_handler))
-        .route("/api/assets/bulk-upload-check", post(bulk_upload_check_handler))
+        .route(
+            "/api/assets/{id}/video/playback",
+            get(playback_video_handler),
+        )
+        .route(
+            "/api/assets/bulk-upload-check",
+            post(bulk_upload_check_handler),
+        )
 }

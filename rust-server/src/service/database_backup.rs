@@ -161,6 +161,7 @@ impl DatabaseBackupService {
             file_name: Some(filename.to_string()),
             cache_control: crate::utils::file_response::CacheControl::PrivateWithoutCache,
             range: None,
+            allow_cross_origin: false,
         })
         .await
     }

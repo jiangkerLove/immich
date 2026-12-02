@@ -16,7 +16,12 @@ use crate::app_state::AppState;
 use crate::service::shared_link::OpenGraphTags;
 
 /// `server/src/constants.ts` `excludePaths`. These stay on their own routes or files.
-const SSR_EXCLUDE_PREFIXES: &[&str] = &["/.well-known/immich", "/custom.css", "/favicon.ico"];
+const SSR_EXCLUDE_PREFIXES: &[&str] = &[
+    "/.well-known/immich",
+    "/.well-known/webauthn",
+    "/custom.css",
+    "/favicon.ico",
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WebMode {

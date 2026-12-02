@@ -88,6 +88,8 @@ pub struct AuthTokens {
     pub share_key: Option<String>,
     pub share_slug: Option<String>,
     pub session: Option<String>,
+    /// Session came from Bearer / `x-immich-*-token` / `sessionKey` (not cookie).
+    pub session_explicit: bool,
     pub api_key: Option<String>,
 }
 
@@ -100,11 +102,12 @@ pub fn extract_auth_tokens(
     let share_slug = header_value(headers, immich::SHARED_LINK_SLUG)
         .or_else(|| query_params.get(query::SHARED_LINK_SLUG).cloned());
 
-    let session = header_value(headers, immich::USER_TOKEN)
+    let explicit_session = header_value(headers, immich::USER_TOKEN)
         .or_else(|| header_value(headers, immich::SESSION_TOKEN))
         .or_else(|| query_params.get(query::SESSION_KEY).cloned())
-        .or_else(|| get_bearer_token(headers))
-        .or_else(|| get_cookie_token(headers));
+        .or_else(|| get_bearer_token(headers));
+    let session_explicit = explicit_session.is_some();
+    let session = explicit_session.or_else(|| get_cookie_token(headers));
 
     let api_key = header_value(headers, immich::API_KEY)
         .or_else(|| query_params.get(query::API_KEY).cloned());
@@ -113,6 +116,42 @@ pub fn extract_auth_tokens(
         share_key,
         share_slug,
         session,
+        session_explicit,
         api_key,
+    }
+}
+
+/// Matches `isCrossOriginRequest` in `server/src/utils/request.ts`.
+pub fn is_cross_origin_request(headers: &HeaderMap, method: &str) -> bool {
+    let is_websocket = headers
+        .get(header::UPGRADE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.eq_ignore_ascii_case("websocket"));
+    let safe = matches!(method, "GET" | "HEAD" | "OPTIONS");
+    if safe && !is_websocket {
+        return false;
+    }
+
+    if let Some(site) = header_value(headers, "sec-fetch-site") {
+        return site != "same-origin" && site != "none";
+    }
+
+    let Some(origin) = header_value(headers, header::ORIGIN.as_str()) else {
+        return false;
+    };
+    let Some(host) = header_value(headers, header::HOST.as_str()) else {
+        return true;
+    };
+    match url::Url::parse(&origin) {
+        Ok(parsed) => {
+            let origin_host = parsed.host_str().unwrap_or_default();
+            let origin_port = parsed.port();
+            let expected = match origin_port {
+                Some(port) => format!("{origin_host}:{port}"),
+                None => origin_host.to_string(),
+            };
+            expected != host
+        }
+        Err(_) => true,
     }
 }

@@ -5,9 +5,9 @@ use crate::app_state::AppState;
 use crate::handlers::user_admin::{
     create_user_admin_handler, delete_user_admin_handler, get_user_admin_handler,
     get_user_calendar_heatmap_admin_handler, get_user_preferences_admin_handler,
-    get_user_sessions_admin_handler, get_user_statistics_admin_handler,
-    patch_user_admin_handler, patch_user_preferences_admin_handler, restore_user_admin_handler,
-    search_users_admin_handler, update_user_admin_handler, update_user_preferences_admin_handler,
+    get_user_sessions_admin_handler, get_user_statistics_admin_handler, patch_user_admin_handler,
+    patch_user_preferences_admin_handler, restore_user_admin_handler, search_users_admin_handler,
+    update_user_admin_handler, update_user_preferences_admin_handler,
 };
 
 pub fn router() -> Router<AppState> {

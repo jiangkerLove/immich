@@ -97,9 +97,11 @@ pub async fn get_people_by_asset_ids(
             WHERE af."assetId" = ANY($1)
               AND af."deletedAt" IS NULL
               AND af."isVisible" = TRUE
+              AND {timeline_visible}
             ORDER BY af."assetId", {person_id}
         "#,
         person_id_select = schema.person_id_as_id("p."),
+        timeline_visible = schema.asset_face_timeline_visible("af"),
     ))
     .bind(asset_ids)
     .bind(viewing_user_id)
@@ -204,18 +206,19 @@ pub async fn list_for_user(
     let person_list_select = schema.person_list_select_columns();
     let group_by = schema.person_group_by("person.");
     let join = schema.join_person_to_face("person", "af");
+    let timeline_visible = schema.asset_face_timeline_visible("af");
     let list_from = format!(
         r#"
     FROM person
     INNER JOIN asset_face af ON {join}
     INNER JOIN asset a ON a.id = af."assetId"
         AND a."ownerId" = person."ownerId"
-        AND a.visibility = 'timeline'::asset_visibility_enum
-        AND a."deletedAt" IS NULL
     WHERE person."ownerId" = $1
       AND af."deletedAt" IS NULL
       AND af."isVisible" = TRUE
-"#
+      AND {timeline_visible}
+"#,
+        timeline_visible = timeline_visible,
     );
 
     let hidden_clause = if filter.with_hidden {
@@ -304,6 +307,7 @@ pub async fn count_for_user(
 ) -> Result<PersonCountRow, sqlx::Error> {
     let schema = PersonSchema::get(pool).await?;
     let join = schema.join_person_to_face("person", "af");
+    let timeline_visible = schema.asset_face_timeline_visible("af");
     sqlx::query_as::<_, PersonCountRow>(&format!(
         r#"
             SELECT
@@ -314,12 +318,10 @@ pub async fn count_for_user(
               AND EXISTS (
                   SELECT 1
                   FROM asset_face af
-                  INNER JOIN asset a ON a.id = af."assetId"
                   WHERE {join}
                     AND af."deletedAt" IS NULL
                     AND af."isVisible" = TRUE
-                    AND a.visibility = 'timeline'::asset_visibility_enum
-                    AND a."deletedAt" IS NULL
+                    AND {timeline_visible}
               )
         "#
     ))
@@ -452,13 +454,13 @@ pub async fn get_statistics(
 ) -> Result<PersonStatisticsRow, sqlx::Error> {
     let schema = PersonSchema::get(pool).await?;
     let face_col = schema.face_person_col_quoted();
+    let timeline_visible = schema.asset_face_timeline_visible("af");
     sqlx::query_as::<_, PersonStatisticsRow>(&format!(
         r#"
             SELECT COUNT(DISTINCT a.id)::bigint as assets
             FROM asset_face af
             LEFT JOIN asset a ON a.id = af."assetId"
-                AND a.visibility = 'timeline'
-                AND a."deletedAt" IS NULL
+                AND {timeline_visible}
                 AND (
                     a."ownerId" = $1
                     OR EXISTS (
@@ -474,6 +476,7 @@ pub async fn get_statistics(
             WHERE af.{face_col} = $2
               AND af."deletedAt" IS NULL
               AND af."isVisible" = TRUE
+              AND {timeline_visible}
         "#
     ))
     .bind(user_id)

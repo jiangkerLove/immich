@@ -235,6 +235,72 @@ pub async fn require_album_ids_access(
     Ok(())
 }
 
+pub async fn require_passkey_access(
+    pool: &sqlx::PgPool,
+    auth: &AuthDto,
+    passkey_ids: &[Uuid],
+    permission: Permission,
+) -> Result<(), ErrorResp> {
+    if passkey_ids.is_empty() {
+        return Ok(());
+    }
+    require_permission(auth, permission.clone())?;
+    let allowed =
+        crate::models::db::passkey::PasskeyRow::owner_check(pool, &auth.user.id, passkey_ids)
+            .await
+            .map_err(ErrorResp::from)?;
+    if allowed.len() != passkey_ids.len() {
+        return Err(ErrorResp::BadRequest(format!(
+            "Not found or no {} access",
+            permission.as_str()
+        )));
+    }
+    Ok(())
+}
+
+pub async fn require_person_ids_access(
+    pool: &sqlx::PgPool,
+    auth: &AuthDto,
+    ids: &[crate::models::db::person_user::PersonOwnerId],
+    permission: Permission,
+) -> Result<(), ErrorResp> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    require_permission(auth, permission.clone())?;
+
+    let roles = match permission {
+        Permission::PersonRead => &[
+            crate::models::db::person_user::PersonUserRole::Read,
+            crate::models::db::person_user::PersonUserRole::Write,
+            crate::models::db::person_user::PersonUserRole::Admin,
+        ],
+        Permission::PersonUpdate => crate::models::db::person_user::PersonUserRole::write_roles(),
+        Permission::PersonDelete | Permission::PersonMerge => {
+            &[crate::models::db::person_user::PersonUserRole::Admin]
+        }
+        _ => {
+            return Err(ErrorResp::BadRequest(format!(
+                "Unsupported person permission: {}",
+                permission.as_str()
+            )));
+        }
+    };
+
+    let allowed =
+        crate::models::db::person_user::check_person_access(pool, &auth.user.id, ids, roles)
+            .await
+            .map_err(ErrorResp::from)?;
+
+    if allowed.len() != ids.len() {
+        return Err(ErrorResp::BadRequest(format!(
+            "Not found or no {} access",
+            permission.as_str()
+        )));
+    }
+    Ok(())
+}
+
 pub fn require_upload_access(auth: &AuthDto) -> Result<(), ErrorResp> {
     if let Some(shared_link) = &auth.shared_link {
         if shared_link.allow_upload {

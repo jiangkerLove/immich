@@ -1,45 +1,46 @@
 pub mod activity;
-pub mod map;
-pub mod face;
-pub mod view;
-pub mod download;
 pub mod album;
 pub mod api_key;
-pub mod shared_link;
 pub mod asset;
 pub mod asset_file;
 pub mod asset_media;
 pub mod auth;
+pub mod cluster_group;
+pub mod config;
+pub mod database_backup;
+pub mod download;
+pub mod duplicate;
+pub mod face;
+pub mod integrity;
+pub mod job;
+pub mod library;
+pub mod maintenance;
+pub mod maintenance_worker;
+pub mod map;
 pub mod memory;
 pub mod notification;
 pub mod oauth;
+pub mod partner;
+pub mod passkey;
+pub mod person;
+pub mod plugin;
+pub mod queue;
+pub mod search;
 pub mod server;
 pub mod session;
-pub mod system_metadata;
-pub mod person;
-pub mod partner;
+pub mod shared_link;
 pub mod stack;
 pub mod static_web;
-pub mod maintenance_worker;
 pub mod sync;
-pub mod tag;
-pub mod search;
-pub mod trash;
-pub mod timeline;
-pub mod cluster_group;
-pub mod config;
-pub mod duplicate;
 pub mod system_config;
+pub mod system_metadata;
+pub mod tag;
+pub mod timeline;
+pub mod trash;
 pub mod user;
 pub mod user_admin;
-pub mod maintenance;
 pub mod video_stream;
-pub mod job;
-pub mod queue;
-pub mod library;
-pub mod integrity;
-pub mod database_backup;
-pub mod plugin;
+pub mod view;
 pub mod workflow;
 
 use axum::Router;
@@ -50,6 +51,7 @@ pub fn public_router() -> Router<AppState> {
     Router::new()
         .merge(auth::public_router())
         .merge(oauth::public_router())
+        .merge(passkey::public_router())
         .merge(server::public_router())
         .merge(config::public_router())
         .merge(maintenance::public_router())
@@ -60,6 +62,7 @@ pub fn protected_router() -> Router<AppState> {
     Router::new()
         .merge(auth::protected_router())
         .merge(oauth::protected_router())
+        .merge(passkey::protected_router())
         .merge(server::protected_router())
         .merge(user::router())
         .merge(session::router())

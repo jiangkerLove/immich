@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, Pool, Postgres};
+use sqlx::{Executor, FromRow, Pool, Postgres};
 use uuid::Uuid;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -19,6 +19,9 @@ pub struct NewSession {
 pub struct AuthSession {
     pub id: String,
     pub has_elevated_permission: bool,
+    /// True when the session came from Bearer / session-key header/query (not cookie).
+    #[serde(default)]
+    pub explicit: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
@@ -231,14 +234,14 @@ impl SessionPO {
         }
     }
 
-    pub async fn is_pending_sync_reset(
-        pool: &Pool<Postgres>,
-        id: &Uuid,
-    ) -> Result<bool, sqlx::Error> {
+    pub async fn is_pending_sync_reset<'e, E>(executor: E, id: &Uuid) -> Result<bool, sqlx::Error>
+    where
+        E: Executor<'e, Database = Postgres>,
+    {
         let value: Option<bool> =
             sqlx::query_scalar(r#"SELECT "isPendingSyncReset" FROM session WHERE id = $1"#)
                 .bind(id)
-                .fetch_optional(pool)
+                .fetch_optional(executor)
                 .await?;
         Ok(value.unwrap_or(false))
     }
@@ -274,8 +277,11 @@ impl SessionPO {
     }
 }
 
-pub async fn is_pending_sync_reset(pool: &Pool<Postgres>, id: &Uuid) -> Result<bool, sqlx::Error> {
-    SessionPO::is_pending_sync_reset(pool, id).await
+pub async fn is_pending_sync_reset<'e, E>(executor: E, id: &Uuid) -> Result<bool, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
+    SessionPO::is_pending_sync_reset(executor, id).await
 }
 
 pub async fn reset_sync_progress(

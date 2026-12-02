@@ -13,6 +13,9 @@ pub async fn track_http_metrics(request: Request, next: Next) -> Response {
 
     let start = Instant::now();
     let response = next.run(request).await;
-    telemetry::record_http_request(start.elapsed().as_secs_f64() * 1000.0, response.status().as_u16());
+    telemetry::record_http_request(
+        start.elapsed().as_secs_f64() * 1000.0,
+        response.status().as_u16(),
+    );
     response
 }

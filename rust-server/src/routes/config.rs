@@ -10,7 +10,10 @@ use crate::handlers::config::{
 pub fn protected_router() -> Router<AppState> {
     Router::new()
         .route("/api/config", get(get_user_config_handler))
-        .route("/api/config/defaults", get(get_user_config_defaults_handler))
+        .route(
+            "/api/config/defaults",
+            get(get_user_config_defaults_handler),
+        )
 }
 
 pub fn public_router() -> Router<AppState> {

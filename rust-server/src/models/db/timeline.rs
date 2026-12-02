@@ -19,6 +19,7 @@ pub struct TimelineFilter {
     pub tag_id: Option<Uuid>,
     pub person_id: Option<Uuid>,
     pub bbox: Option<BoundingBox>,
+    pub has_coordinates: Option<bool>,
     pub is_favorite: Option<bool>,
     pub is_trashed: bool,
     pub visibility: Option<String>,
@@ -380,17 +381,23 @@ fn append_asset_filters(
             "#
         ));
         query.push_bind(person_id);
-        query.push(
+        query.push(format!(
             r#"
                   AND asset_face."deletedAt" IS NULL
                   AND asset_face."isVisible" = TRUE
+                  AND {}
             )
             "#,
-        );
+            schema.asset_face_timeline_visible("asset_face"),
+        ));
     }
 
     if let Some(bbox) = filter.bbox {
         append_bbox_filter(query, bbox);
+    }
+
+    if let Some(has_coordinates) = filter.has_coordinates {
+        append_coordinates_filter(query, has_coordinates);
     }
 
     if let Some(shared_link_id) = filter.shared_link_id {
@@ -422,6 +429,26 @@ fn append_asset_filters(
             "#,
         );
     }
+}
+
+fn append_coordinates_filter(query: &mut sqlx::QueryBuilder<'_, Postgres>, has_coordinates: bool) {
+    query.push(
+        r#"
+        AND EXISTS (
+            SELECT 1 FROM asset_exif ae
+            WHERE ae."assetId" = asset.id
+              AND "#,
+    );
+    if has_coordinates {
+        query.push(r#"ae.latitude IS NOT NULL AND ae.longitude IS NOT NULL"#);
+    } else {
+        query.push(r#"(ae.latitude IS NULL OR ae.longitude IS NULL)"#);
+    }
+    query.push(
+        r#"
+        )
+        "#,
+    );
 }
 
 fn append_bbox_filter(query: &mut sqlx::QueryBuilder<'_, Postgres>, bbox: BoundingBox) {

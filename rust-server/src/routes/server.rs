@@ -3,10 +3,11 @@ use axum::routing::{delete, get, put};
 
 use crate::app_state::AppState;
 use crate::handlers::server::{
-    about_handler, apk_links_handler, config_handler, custom_css_handler, delete_server_license_handler,
-    features_handler, get_server_license_handler, media_types_handler, ping_handler,
-    set_server_license_handler, statistics_handler, storage_handler, version_check_handler,
-    version_handler, version_history_handler, well_known_handler,
+    about_handler, apk_links_handler, config_handler, custom_css_handler,
+    delete_server_license_handler, features_handler, get_server_license_handler,
+    media_types_handler, ping_handler, set_server_license_handler, statistics_handler,
+    storage_handler, version_check_handler, version_handler, version_history_handler,
+    well_known_handler,
 };
 
 pub fn public_router() -> Router<AppState> {

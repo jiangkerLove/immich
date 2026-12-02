@@ -24,7 +24,10 @@ pub struct AssetFileSearchFilter {
     pub is_transparent: Option<bool>,
 }
 
-pub async fn get_by_id(pool: &Pool<Postgres>, id: &Uuid) -> Result<Option<AssetFileRow>, sqlx::Error> {
+pub async fn get_by_id(
+    pool: &Pool<Postgres>,
+    id: &Uuid,
+) -> Result<Option<AssetFileRow>, sqlx::Error> {
     sqlx::query_as::<_, AssetFileRow>(
         r#"
         SELECT

@@ -1,3 +1,5 @@
+use std::sync::{Arc, RwLock};
+
 use redis::RedisError;
 use serde::Serialize;
 use socketioxide::SocketIo;
@@ -19,7 +21,7 @@ use crate::models::response::notification::NotificationResponse;
 use crate::models::response::sync::{AssetEditReadyV2, AssetUploadReadyV2};
 use crate::service::auth::AuthService;
 use crate::service::server::ServerService;
-use crate::utils::headers::{extract_auth_tokens, get_shared_link_tokens};
+use crate::utils::headers::{extract_auth_tokens, get_shared_link_tokens, is_cross_origin_request};
 
 const WS_PATH: &str = "/api/socket.io";
 
@@ -31,11 +33,15 @@ pub type AppSocketIoLayer = SocketIoLayer<AppSocketAdapter>;
 pub struct WebsocketAppState {
     pub auth: AuthService,
     pub pool: PgPool,
+    pub maintenance:
+        Arc<RwLock<Option<Arc<crate::service::maintenance_worker::MaintenanceWorkerRuntime>>>>,
 }
 
 #[derive(Clone)]
 pub struct WebSocketHub {
     io: AppSocketIo,
+    maintenance:
+        Arc<RwLock<Option<Arc<crate::service::maintenance_worker::MaintenanceWorkerRuntime>>>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -45,8 +51,22 @@ pub struct AppRestartEvent {
 }
 
 impl WebSocketHub {
-    pub fn new(io: AppSocketIo) -> Self {
-        Self { io }
+    pub fn new(
+        io: AppSocketIo,
+        maintenance: Arc<
+            RwLock<Option<Arc<crate::service::maintenance_worker::MaintenanceWorkerRuntime>>>,
+        >,
+    ) -> Self {
+        Self { io, maintenance }
+    }
+
+    pub fn attach_maintenance_worker(
+        &self,
+        worker: crate::service::maintenance_worker::MaintenanceWorkerRuntime,
+    ) {
+        if let Ok(mut guard) = self.maintenance.write() {
+            *guard = Some(Arc::new(worker));
+        }
     }
 
     pub async fn build(
@@ -56,9 +76,11 @@ impl WebSocketHub {
     ) -> Result<(AppSocketIoLayer, Self), RedisError> {
         let driver = connect_driver(redis_url).await?;
         let adapter = RedisAdapterCtr::new_with_driver(driver, RedisAdapterConfig::default());
+        let maintenance = Arc::new(RwLock::new(None));
         let app_state = WebsocketAppState {
             auth: auth.clone(),
             pool,
+            maintenance: maintenance.clone(),
         };
 
         let (layer, io) = SocketIo::builder()
@@ -68,7 +90,7 @@ impl WebSocketHub {
             .with_adapter::<CustomRedisAdapter<_, _>>(adapter)
             .build_layer();
 
-        let hub = Self::new(io.clone());
+        let hub = Self::new(io.clone(), maintenance);
 
         // Redis adapter returns a Future from ns(); dropping it never registers "/".
         // Clients then get connect_error "Invalid namespace" and the UI shows Server Offline.
@@ -232,6 +254,14 @@ async fn auth_middleware<A: Adapter>(
     let tokens = extract_auth_tokens(headers, &Default::default());
     let shared_link_tokens = get_shared_link_tokens(headers);
 
+    if tokens.session.is_some()
+        && !tokens.session_explicit
+        && is_cross_origin_request(headers, "GET")
+    {
+        // Websocket upgrades are treated as non-safe for cookie sessions.
+        return Err("unauthorized");
+    }
+
     let client = crate::middleware::user_agent::login_details_from_headers(headers);
     match app_state
         .auth
@@ -278,5 +308,17 @@ async fn on_connect<A: Adapter>(
         .await
     {
         tracing::error!("websocket version check notification failed: {err}");
+    }
+
+    if let Ok(guard) = app_state.maintenance.read() {
+        if let Some(worker) = guard.as_ref() {
+            let is_authenticated = auth.session.is_some();
+            let worker = Arc::clone(worker);
+            let socket = socket.clone();
+            tokio::spawn(async move {
+                let status = worker.websocket_connect_status(is_authenticated).await;
+                let _ = socket.emit("MaintenanceStatusV1", &status);
+            });
+        }
     }
 }

@@ -37,6 +37,8 @@ pub struct FileResponse {
     pub cache_control: CacheControl,
     /// Raw `Range` request header value, e.g. `bytes=0-1023`.
     pub range: Option<String>,
+    /// When true, set `Cross-Origin-Resource-Policy: cross-origin` (TS `@CrossOriginResource`).
+    pub allow_cross_origin: bool,
 }
 
 pub async fn file_response(file: FileResponse) -> Result<Response<Body>, ErrorResp> {
@@ -56,6 +58,10 @@ pub async fn file_response(file: FileResponse) -> Result<Response<Body>, ErrorRe
 
     if let Some(cache_control) = file.cache_control.header_value() {
         builder = builder.header(header::CACHE_CONTROL, cache_control);
+    }
+
+    if file.allow_cross_origin {
+        builder = builder.header("cross-origin-resource-policy", "cross-origin");
     }
 
     if let Some(name) = file.file_name {

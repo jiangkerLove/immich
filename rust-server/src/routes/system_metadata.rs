@@ -1,5 +1,5 @@
-use axum::routing::get;
 use axum::Router;
+use axum::routing::get;
 
 use crate::app_state::AppState;
 use crate::handlers::system_metadata::{

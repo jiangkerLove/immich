@@ -9,8 +9,14 @@ use crate::handlers::integrity::{
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/api/admin/integrity/summary", get(get_integrity_summary_handler))
-        .route("/api/admin/integrity/report", get(get_integrity_report_handler))
+        .route(
+            "/api/admin/integrity/summary",
+            get(get_integrity_summary_handler),
+        )
+        .route(
+            "/api/admin/integrity/report",
+            get(get_integrity_report_handler),
+        )
         .route(
             "/api/admin/integrity/report/{id}/file",
             get(get_integrity_report_file_handler),

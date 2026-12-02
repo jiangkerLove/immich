@@ -74,6 +74,7 @@ pub struct UpsertAssetVideo {
     pub format_name: String,
     pub format_long_name: String,
     pub pixel_format: String,
+    pub is_fragmented: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -317,9 +318,9 @@ pub async fn upsert_metadata(
                 "assetId", bitrate, "frameCount", "timeBase", index, profile, level,
                 "colorPrimaries", "colorTransfer", "colorMatrix", "dvProfile", "dvLevel",
                 "dvBlSignalCompatibilityId", "codecName",
-                "formatName", "formatLongName", "pixelFormat"
+                "formatName", "formatLongName", "pixelFormat", "isFragmented"
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
             ON CONFLICT ("assetId") DO UPDATE SET
                 bitrate = EXCLUDED.bitrate,
                 "frameCount" = EXCLUDED."frameCount",
@@ -336,7 +337,8 @@ pub async fn upsert_metadata(
                 "codecName" = EXCLUDED."codecName",
                 "formatName" = EXCLUDED."formatName",
                 "formatLongName" = EXCLUDED."formatLongName",
-                "pixelFormat" = EXCLUDED."pixelFormat"
+                "pixelFormat" = EXCLUDED."pixelFormat",
+                "isFragmented" = EXCLUDED."isFragmented"
             "#,
         )
         .bind(video.asset_id)
@@ -356,6 +358,7 @@ pub async fn upsert_metadata(
         .bind(&video.format_name)
         .bind(&video.format_long_name)
         .bind(&video.pixel_format)
+        .bind(video.is_fragmented)
         .execute(&mut *tx)
         .await?;
     }

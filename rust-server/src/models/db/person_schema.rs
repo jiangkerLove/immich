@@ -81,6 +81,14 @@ impl PersonSchema {
         }
     }
 
+    /// Denormalized asset state on `asset_face` (migration 2+), matching upstream person queries.
+    pub fn asset_face_timeline_visible(&self, face_alias: &str) -> String {
+        let _ = self;
+        format!(
+            r#"{face_alias}."assetVisibility" = 'timeline'::asset_visibility_enum AND {face_alias}."assetDeletedAt" IS NULL"#
+        )
+    }
+
     /// Join `person` to `asset_face` including owner scope (required on cluster-groups schema).
     pub fn join_person_to_face_with_owner(
         &self,

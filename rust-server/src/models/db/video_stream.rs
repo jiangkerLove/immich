@@ -143,13 +143,11 @@ pub async fn extend_session(
     session_id: &Uuid,
     expires_at: DateTime<Utc>,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        r#"UPDATE video_stream_session SET "expiresAt" = $2 WHERE id = $1"#,
-    )
-    .bind(session_id)
-    .bind(expires_at)
-    .execute(pool)
-    .await?;
+    sqlx::query(r#"UPDATE video_stream_session SET "expiresAt" = $2 WHERE id = $1"#)
+        .bind(session_id)
+        .bind(expires_at)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
@@ -169,7 +167,12 @@ pub fn is_video_vertical(width: i32, height: i32, orientation: Option<i32>) -> b
     height > width || is_video_rotated(orientation)
 }
 
-pub fn output_size(width: i32, height: i32, orientation: Option<i32>, target_res: u32) -> (u32, u32) {
+pub fn output_size(
+    width: i32,
+    height: i32,
+    orientation: Option<i32>,
+    target_res: u32,
+) -> (u32, u32) {
     let factor = (height.max(width) as f64) / (height.min(width).max(1) as f64);
     let mut larger = (target_res as f64 * factor).round() as u32;
     if larger % 2 != 0 {
@@ -183,9 +186,11 @@ pub fn output_size(width: i32, height: i32, orientation: Option<i32>, target_res
 }
 
 pub fn segmentation(asset: &VideoStreamAssetRow) -> (f64, i32, i32, f64) {
-    let fps = (asset.packet_count as f64 * asset.time_base as f64) / asset.total_duration.max(1) as f64;
+    let fps =
+        (asset.packet_count as f64 * asset.time_base as f64) / asset.total_duration.max(1) as f64;
     let frames_per_segment = (crate::utils::hls::HLS_SEGMENT_DURATION * fps).ceil() as i32;
-    let segment_count = ((asset.output_frames as f64) / frames_per_segment.max(1) as f64).ceil() as i32;
+    let segment_count =
+        ((asset.output_frames as f64) / frames_per_segment.max(1) as f64).ceil() as i32;
     let segment_duration = frames_per_segment as f64 / fps.max(0.001);
     (fps, frames_per_segment, segment_count, segment_duration)
 }

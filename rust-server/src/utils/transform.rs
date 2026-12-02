@@ -189,6 +189,51 @@ fn reorder_quad_points(points: &[Point], rotation_degrees: i32) -> Vec<Point> {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct FaceTransformDimensions {
+    pub edited: ImageDimensions,
+    pub original: ImageDimensions,
+}
+
+pub fn inverse_transform_face_bounding_box(
+    bbox: FaceBoundingBox,
+    edits: &[AssetEditRow],
+    dims: FaceTransformDimensions,
+) -> FaceBoundingBox {
+    if edits.is_empty() {
+        return bbox;
+    }
+
+    if bbox.image_width == 0 {
+        return bbox;
+    }
+
+    let scale = dims.edited.width as f64 / bbox.image_width as f64;
+    let points = [
+        Point {
+            x: bbox.bounding_box_x1 as f64 * scale,
+            y: bbox.bounding_box_y1 as f64 * scale,
+        },
+        Point {
+            x: bbox.bounding_box_x2 as f64 * scale,
+            y: bbox.bounding_box_y2 as f64 * scale,
+        },
+    ];
+
+    let (transformed, _, _) = transform_points(&points, edits, dims.edited, true);
+    let p1 = transformed[0];
+    let p2 = transformed[1];
+
+    FaceBoundingBox {
+        bounding_box_x1: p1.x.min(p2.x).round() as i32,
+        bounding_box_y1: p1.y.min(p2.y).round() as i32,
+        bounding_box_x2: p1.x.max(p2.x).round() as i32,
+        bounding_box_y2: p1.y.max(p2.y).round() as i32,
+        image_width: dims.original.width,
+        image_height: dims.original.height,
+    }
+}
+
 pub fn transform_face_bounding_box(
     bbox: FaceBoundingBox,
     edits: &[AssetEditRow],

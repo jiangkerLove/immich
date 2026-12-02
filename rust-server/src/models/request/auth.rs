@@ -62,3 +62,16 @@ pub struct SessionUnlockReq {
     pub pin_code: Option<String>,
     pub password: Option<String>,
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthCodeCreateReq {
+    pub code_challenge: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthCodeExchangeReq {
+    pub code: String,
+    pub code_verifier: String,
+}

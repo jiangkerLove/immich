@@ -47,6 +47,29 @@ pub async fn get_for_edit(
     .await
 }
 
+#[derive(Debug, Clone, serde::Deserialize)]
+struct EditActionParameters {
+    action: String,
+    parameters: Value,
+}
+
+/// JSON from `json_agg` of asset_edit rows (action + parameters only).
+pub fn from_action_parameters_json(value: Option<Value>) -> Vec<AssetEditRow> {
+    let Some(value) = value else {
+        return Vec::new();
+    };
+    let raw: Vec<EditActionParameters> = serde_json::from_value(value).unwrap_or_default();
+    raw.into_iter()
+        .enumerate()
+        .map(|(sequence, edit)| AssetEditRow {
+            id: Uuid::nil(),
+            action: edit.action,
+            parameters: edit.parameters,
+            sequence: sequence as i32,
+        })
+        .collect()
+}
+
 pub async fn list_by_asset(
     pool: &Pool<Postgres>,
     asset_id: &Uuid,

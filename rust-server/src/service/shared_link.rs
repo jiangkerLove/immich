@@ -231,7 +231,7 @@ impl SharedLinkService {
                 password: dto.password.as_deref(),
                 slug: dto.slug.as_deref(),
                 expires_at: dto.expires_at,
-                allow_upload: dto.allow_upload.unwrap_or(true),
+                allow_upload: dto.allow_upload.unwrap_or(false),
                 allow_download,
                 show_exif: show_metadata,
                 asset_ids: dto.asset_ids.as_deref().unwrap_or(&[]),

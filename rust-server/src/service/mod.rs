@@ -44,6 +44,7 @@ pub mod ml_health;
 pub mod nightly;
 pub mod notification;
 pub mod oauth;
+pub mod passkey;
 pub mod partner;
 pub mod person;
 pub mod plugin;

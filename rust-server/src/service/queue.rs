@@ -190,7 +190,10 @@ impl QueueService {
 
         let queue = self.jobs.json_queue(name).await?;
         let states = parse_job_states(query.status.as_deref());
-        let jobs = queue.get_jobs(&states, 0, 1000, true).await.map_err(queue_err)?;
+        let jobs = queue
+            .get_jobs(&states, 0, 1000, true)
+            .await
+            .map_err(queue_err)?;
 
         Ok(jobs
             .into_iter()
@@ -217,10 +220,16 @@ impl QueueService {
         queue.drain().await.map_err(queue_err)?;
 
         if dto.failed.unwrap_or(false) {
-            queue
-                .clean(Duration::from_secs(0), 1000, JobState::Failed)
-                .await
-                .map_err(queue_err)?;
+            const BATCH: u64 = 1000;
+            loop {
+                let removed = queue
+                    .clean(Duration::from_secs(0), BATCH, JobState::Failed)
+                    .await
+                    .map_err(queue_err)?;
+                if (removed.len() as u64) < BATCH {
+                    break;
+                }
+            }
         }
 
         Ok(())
@@ -244,21 +253,42 @@ impl QueueService {
                     .await?;
             }
             "pause" => {
-                self.jobs.json_queue(name).await?.pause().await.map_err(queue_err)?;
-            }
-            "resume" => {
-                self.jobs.json_queue(name).await?.resume().await.map_err(queue_err)?;
-            }
-            "empty" => {
-                self.jobs.json_queue(name).await?.drain().await.map_err(queue_err)?;
-            }
-            "clear-failed" => {
                 self.jobs
                     .json_queue(name)
                     .await?
-                    .clean(Duration::from_secs(0), 1000, JobState::Failed)
+                    .pause()
                     .await
                     .map_err(queue_err)?;
+            }
+            "resume" => {
+                self.jobs
+                    .json_queue(name)
+                    .await?
+                    .resume()
+                    .await
+                    .map_err(queue_err)?;
+            }
+            "empty" => {
+                self.jobs
+                    .json_queue(name)
+                    .await?
+                    .drain()
+                    .await
+                    .map_err(queue_err)?;
+            }
+            "clear-failed" => {
+                // Match TS jobRepository.clear: clean in batches until a short page.
+                const BATCH: u64 = 1000;
+                let queue = self.jobs.json_queue(name).await?;
+                loop {
+                    let removed = queue
+                        .clean(Duration::from_secs(0), BATCH, JobState::Failed)
+                        .await
+                        .map_err(queue_err)?;
+                    if (removed.len() as u64) < BATCH {
+                        break;
+                    }
+                }
             }
             _ => {
                 return Err(ErrorResp::BadRequest(format!(

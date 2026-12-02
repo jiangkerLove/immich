@@ -102,6 +102,7 @@ impl AssetFileService {
             file_name: Some(file_name),
             cache_control: crate::utils::file_response::CacheControl::PrivateWithCache,
             range: None,
+            allow_cross_origin: auth.allows_cross_origin_resource(),
         })
         .await
     }

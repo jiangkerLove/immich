@@ -5,20 +5,30 @@ use uuid::Uuid;
 
 use crate::models::db::asset_edit;
 use crate::models::db::auth_permission::Permission;
+use crate::models::db::cluster_group;
 use crate::models::db::face::{self, CreateAssetFaceData};
 use crate::models::db::person::{self, PersonListFilter};
+use crate::models::db::person_user::{
+    self, PersonOwnerId, PersonUserDeleteItem, PersonUserInsert, PersonUserRole, PersonUserShare,
+    PersonUsersSearch, SharingDirection,
+};
+use crate::models::db::users;
 use crate::models::dto::auth::AuthDto;
 use crate::models::response::face::{AssetFaceResponse, map_asset_face_with_edits};
 use crate::models::response::response::ErrorResp;
 use crate::models::response::search::{PersonResponse, map_person};
+use crate::models::response::user::UserResponse;
 use crate::service::access::require_assets_access;
+use crate::service::access::require_person_ids_access;
 use crate::service::album::{BulkIdErrorReason, BulkIdResponse};
 use crate::service::job::JobService;
 use crate::service::media::visibility::asset_dimensions_from_exif;
 use crate::utils::file_response::{CacheControl, FileResponse, file_response, guess_mime};
 use crate::utils::permission::require_permission;
 use crate::utils::query::parse_query_bool;
-use crate::utils::transform::{ImageDimensions, Point, transform_points};
+use crate::utils::transform::{
+    FaceBoundingBox, FaceTransformDimensions, ImageDimensions, inverse_transform_face_bounding_box,
+};
 
 #[derive(Clone)]
 pub struct PersonService {
@@ -144,6 +154,54 @@ pub struct AssetFaceDeleteReq {
     pub force: bool,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonUserShareResponse {
+    pub person_id: Uuid,
+    pub shared_by_id: Uuid,
+    pub shared_with_id: Uuid,
+    pub role: PersonUserRole,
+    pub shared_by: UserResponse,
+    pub shared_with: UserResponse,
+}
+
+pub type PersonUsersResponse = Vec<PersonUserShareResponse>;
+
+#[derive(serde::Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonUsersSearchQuery {
+    pub person_id: Option<Uuid>,
+    pub direction: Option<SharingDirection>,
+    pub shared_by_id: Option<Uuid>,
+    pub shared_with_id: Option<Uuid>,
+    pub role: Option<PersonUserRole>,
+}
+
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PeopleUsersUpsertType {
+    Everyone,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeopleUsersUpsertReq {
+    pub person_ids: Option<Vec<Uuid>>,
+    pub r#type: Option<PeopleUsersUpsertType>,
+    pub shared_with_ids: Vec<Uuid>,
+    pub role: PersonUserRole,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonUserDeleteItemReq {
+    pub person_id: Uuid,
+    pub shared_with_id: Uuid,
+    pub shared_by_id: Option<Uuid>,
+}
+
+pub type PersonUsersDeleteReq = Vec<PersonUserDeleteItemReq>;
+
 fn default_page() -> i64 {
     1
 }
@@ -246,6 +304,7 @@ impl PersonService {
             file_name: None,
             cache_control: CacheControl::PrivateWithoutCache,
             range: None,
+            allow_cross_origin: auth.allows_cross_origin_resource(),
         })
         .await
     }
@@ -521,45 +580,51 @@ impl PersonService {
         let edits = asset_edit::list_by_asset(&self.pool, &dto.asset_id).await?;
 
         if !edits.is_empty() {
-            let (asset_width, _asset_height, exif_width, exif_height) =
+            let (asset_width, asset_height, exif_width, exif_height) =
                 face::get_asset_scale_for_face(&self.pool, &dto.asset_id)
                     .await?
                     .ok_or_else(|| {
                         ErrorResp::BadRequest("Asset does not have valid dimensions".to_string())
                     })?;
 
-            if dto.image_width <= 0 {
+            if asset_width <= 0
+                || asset_height <= 0
+                || exif_width <= 0
+                || exif_height <= 0
+                || dto.image_width <= 0
+            {
                 return Err(ErrorResp::BadRequest(
                     "Asset does not have valid dimensions".to_string(),
                 ));
             }
 
-            let scale_factor = asset_width as f64 / dto.image_width as f64;
-            let top_left = Point {
-                x: dto.x as f64 * scale_factor,
-                y: dto.y as f64 * scale_factor,
-            };
-            let bottom_right = Point {
-                x: (dto.x + dto.width) as f64 * scale_factor,
-                y: (dto.y + dto.height) as f64 * scale_factor,
-            };
-
-            let (transformed, _, _) = transform_points(
-                &[top_left, bottom_right],
-                &edits,
-                ImageDimensions {
-                    width: asset_width,
-                    height: _asset_height,
+            let box_in_original = inverse_transform_face_bounding_box(
+                FaceBoundingBox {
+                    bounding_box_x1: dto.x,
+                    bounding_box_y1: dto.y,
+                    bounding_box_x2: dto.x + dto.width,
+                    bounding_box_y2: dto.y + dto.height,
+                    image_width: dto.image_width,
+                    image_height: dto.image_height,
                 },
-                true,
+                &edits,
+                FaceTransformDimensions {
+                    edited: ImageDimensions {
+                        width: asset_width,
+                        height: asset_height,
+                    },
+                    original: ImageDimensions {
+                        width: exif_width,
+                        height: exif_height,
+                    },
+                },
             );
-
-            x1 = transformed[0].x.min(transformed[1].x).round() as i32;
-            y1 = transformed[0].y.min(transformed[1].y).round() as i32;
-            x2 = transformed[0].x.max(transformed[1].x).round() as i32;
-            y2 = transformed[0].y.max(transformed[1].y).round() as i32;
-            image_width = exif_width;
-            image_height = exif_height;
+            x1 = box_in_original.bounding_box_x1;
+            y1 = box_in_original.bounding_box_y1;
+            x2 = box_in_original.bounding_box_x2;
+            y2 = box_in_original.bounding_box_y2;
+            image_width = box_in_original.image_width;
+            image_height = box_in_original.image_height;
         }
 
         face::create_asset_face(
@@ -728,6 +793,133 @@ impl PersonService {
         Ok(map_person(&row))
     }
 
+    pub async fn get_users_for_people(
+        &self,
+        auth: &AuthDto,
+        query: &PersonUsersSearchQuery,
+    ) -> Result<PersonUsersResponse, ErrorResp> {
+        require_permission(auth, Permission::PersonRead)?;
+        let shares = person_user::search_people_users(
+            &self.pool,
+            &auth.user.id,
+            &PersonUsersSearch {
+                person_id: query.person_id,
+                direction: query.direction,
+                shared_by_id: query.shared_by_id,
+                shared_with_id: query.shared_with_id,
+                role: query.role,
+            },
+        )
+        .await?;
+        Ok(shares.into_iter().map(map_person_user_share).collect())
+    }
+
+    pub async fn upsert_people_users(
+        &self,
+        auth: &AuthDto,
+        dto: &PeopleUsersUpsertReq,
+    ) -> Result<(), ErrorResp> {
+        require_permission(auth, Permission::PersonUpdate)?;
+
+        if dto.shared_with_ids.contains(&auth.user.id) {
+            return Err(ErrorResp::BadRequest(
+                "Cannot share a person with yourself".to_string(),
+            ));
+        }
+
+        if dto.person_ids.is_none() && dto.r#type.is_none() {
+            return Err(ErrorResp::BadRequest(
+                "Either personIds or type must be provided".to_string(),
+            ));
+        }
+
+        if let Some(person_ids) = &dto.person_ids {
+            let access_ids: Vec<PersonOwnerId> = person_ids
+                .iter()
+                .map(|person_group_id| PersonOwnerId {
+                    person_group_id: *person_group_id,
+                    owner_id: auth.user.id,
+                })
+                .collect();
+            require_person_ids_access(&self.pool, auth, &access_ids, Permission::PersonUpdate)
+                .await?;
+        }
+
+        let cluster_group_id = users::cluster_group_ids(&self.pool, &[auth.user.id])
+            .await?
+            .get(&auth.user.id)
+            .copied()
+            .ok_or_else(|| ErrorResp::BadRequest("User not found".to_string()))?;
+
+        let cluster_users =
+            cluster_group::get_users(&self.pool, &cluster_group_id, &auth.user.id).await?;
+        let cluster_user_ids: std::collections::HashSet<Uuid> =
+            cluster_users.into_iter().map(|u| u.id).collect();
+
+        for shared_with_id in &dto.shared_with_ids {
+            if !cluster_user_ids.contains(shared_with_id) {
+                return Err(ErrorResp::BadRequest(
+                    "All users must be in the same cluster group".to_string(),
+                ));
+            }
+        }
+
+        let shared_by_id = auth.user.id;
+
+        if let Some(person_ids) = &dto.person_ids {
+            let mut items = Vec::with_capacity(person_ids.len() * dto.shared_with_ids.len());
+            for shared_with_id in &dto.shared_with_ids {
+                for person_group_id in person_ids {
+                    items.push(PersonUserInsert {
+                        person_group_id: *person_group_id,
+                        shared_by_id,
+                        shared_with_id: *shared_with_id,
+                        role: dto.role,
+                    });
+                }
+            }
+            let _ = person_user::create_all(&self.pool, &items).await?;
+        } else {
+            let _ = person_user::create_all_for_owner(
+                &self.pool,
+                &shared_by_id,
+                &dto.shared_with_ids,
+                dto.role,
+            )
+            .await?;
+        }
+
+        Ok(())
+    }
+
+    pub async fn remove_users_from_people(
+        &self,
+        auth: &AuthDto,
+        dto: &PersonUsersDeleteReq,
+    ) -> Result<(), ErrorResp> {
+        require_permission(auth, Permission::PersonUpdate)?;
+
+        let access_ids: Vec<PersonOwnerId> = dto
+            .iter()
+            .map(|item| PersonOwnerId {
+                person_group_id: item.person_id,
+                owner_id: item.shared_by_id.unwrap_or(auth.user.id),
+            })
+            .collect();
+        require_person_ids_access(&self.pool, auth, &access_ids, Permission::PersonUpdate).await?;
+
+        let delete_items: Vec<PersonUserDeleteItem> = dto
+            .iter()
+            .map(|item| PersonUserDeleteItem {
+                person_id: item.person_id,
+                shared_with_id: item.shared_with_id,
+            })
+            .collect();
+
+        person_user::delete_all(&self.pool, &auth.user.id, &delete_items).await?;
+        Ok(())
+    }
+
     async fn require_person_owner(&self, auth: &AuthDto, ids: &[Uuid]) -> Result<(), ErrorResp> {
         if !person::owner_owns_people(&self.pool, &auth.user.id, ids).await? {
             return Err(ErrorResp::BadRequest(
@@ -735,6 +927,17 @@ impl PersonService {
             ));
         }
         Ok(())
+    }
+}
+
+fn map_person_user_share(share: PersonUserShare) -> PersonUserShareResponse {
+    PersonUserShareResponse {
+        person_id: share.person_id,
+        shared_by_id: share.shared_by_id,
+        shared_with_id: share.shared_with_id,
+        role: share.role,
+        shared_by: share.shared_by,
+        shared_with: share.shared_with,
     }
 }
 

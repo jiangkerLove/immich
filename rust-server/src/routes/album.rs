@@ -17,10 +17,16 @@ pub fn router() -> Router<AppState> {
         .route("/api/albums/{id}", get(get_album_handler))
         .route("/api/albums/{id}", patch(update_album_handler))
         .route("/api/albums/{id}", delete(delete_album_handler))
-        .route("/api/albums/{id}/map-markers", get(get_album_map_markers_handler))
+        .route(
+            "/api/albums/{id}/map-markers",
+            get(get_album_map_markers_handler),
+        )
         .route("/api/albums/{id}/assets", put(add_assets_to_album_handler))
         .route("/api/albums/assets", put(add_assets_to_albums_handler))
-        .route("/api/albums/{id}/assets", delete(remove_assets_from_album_handler))
+        .route(
+            "/api/albums/{id}/assets",
+            delete(remove_assets_from_album_handler),
+        )
         .route("/api/albums/{id}/users", put(add_users_to_album_handler))
         .route(
             "/api/albums/{id}/user/{userId}",

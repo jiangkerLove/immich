@@ -98,11 +98,39 @@
                                     "1786972746371-AssetOcrUpdatedAtTrigger",
                                     "1786972746372-AssetOcrSyncReset",
                                     "1787148183729-ClusterGroups",
-                                    "1787148183730-DeleteMismatchedMemoryAssets"
+                                    "1787148183730-DeleteMismatchedMemoryAssets",
+                                    "1789419229196-ConvertUserOAuthIdEmptyStringToNull",
+                                    "1790587508209-RenameGeoNamesCountries",
+                                    "1790616293884-PersonSharing",
+                                    "1790693088454-AddPersonUserTableSharedBySharedWithConstraint",
+                                    "1792213725597-AddAssetFaceAssetState",
+                                    "1792511451454-AddPasskeyTable",
+                                    "1792517020180-AddUpdateIdIndexes",
+                                    "1792568637987-AddAssetOwnerIdUpdateIdIndex",
+                                    "1795125596774-AddAssetVideoIsFragmented",
+                                    "1795460399401-AddSessionSyncCheckpointIsPendingReset",
+                                    "1795463242422-AddAuthChallengeCodeChallenge",
+                                    "1795654396198-AssetOriginalPathByteOrder"
                                 ],
-    "fused_count":  96,
+    "fused_count":  108,
     "incremental":  [
-
+                        {
+                            "sqlx_version":  2,
+                            "kysely_migrations":  [
+                                                      "1789419229196-ConvertUserOAuthIdEmptyStringToNull",
+                                                      "1790587508209-RenameGeoNamesCountries",
+                                                      "1790616293884-PersonSharing",
+                                                      "1790693088454-AddPersonUserTableSharedBySharedWithConstraint",
+                                                      "1792213725597-AddAssetFaceAssetState",
+                                                      "1792511451454-AddPasskeyTable",
+                                                      "1792517020180-AddUpdateIdIndexes",
+                                                      "1792568637987-AddAssetOwnerIdUpdateIdIndex",
+                                                      "1795125596774-AddAssetVideoIsFragmented",
+                                                      "1795460399401-AddSessionSyncCheckpointIsPendingReset",
+                                                      "1795463242422-AddAuthChallengeCodeChallenge",
+                                                      "1795654396198-AssetOriginalPathByteOrder"
+                                                  ]
+                        }
                     ],
     "sync_policy":  {
                         "empty_db":  "apply sqlx migrations from version 1 (baseline only until you sync again)",

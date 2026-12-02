@@ -9,6 +9,12 @@ pub struct ProbeFormat {
     pub format_long_name: String,
     pub duration: Option<f64>,
     pub bitrate: i64,
+    pub is_fragmented: bool,
+}
+
+/// Match `MediaRepository.isFragmented` (QuickTime/MOV with no frame count).
+pub fn is_fragmented_mov(format_long_name: &str, frame_count: i64) -> bool {
+    format_long_name == "QuickTime / MOV" && frame_count == 0
 }
 
 #[derive(Debug, Clone)]
@@ -145,12 +151,16 @@ pub async fn probe(path: &str) -> Result<ProbeResult, String> {
         .min_by_key(|stream| stream.index.unwrap_or(i32::MAX))
         .map(parse_audio_stream);
 
+    let format_long_name = format.format_long_name.unwrap_or_default();
+    let video_frame_count = video.as_ref().map(|v| v.frame_count).unwrap_or(0);
+
     Ok(ProbeResult {
         format: ProbeFormat {
             format_name: format.format_name.unwrap_or_else(|| "unknown".into()),
-            format_long_name: format.format_long_name.unwrap_or_default(),
+            format_long_name: format_long_name.clone(),
             duration: format.duration.and_then(|v| v.parse().ok()),
             bitrate: parse_i64(format.bit_rate.as_deref()),
+            is_fragmented: is_fragmented_mov(&format_long_name, video_frame_count),
         },
         video,
         audio,
@@ -415,7 +425,7 @@ fn map_color_matrix(value: Option<&str>) -> i16 {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_packets_csv;
+    use super::{is_fragmented_mov, parse_packets_csv};
 
     #[test]
     fn parses_keyframes_and_excludes_discarded_packets_from_count() {
@@ -428,6 +438,13 @@ mod tests {
         assert_eq!(packets.total_duration, 300);
         assert_eq!(packets.packet_count, 2);
         assert_eq!(packets.output_frames, 2);
+    }
+
+    #[test]
+    fn fragmented_mov_detection_matches_upstream() {
+        assert!(is_fragmented_mov("QuickTime / MOV", 0));
+        assert!(!is_fragmented_mov("QuickTime / MOV", 10));
+        assert!(!is_fragmented_mov("Matroska / WebM", 0));
     }
 
     #[test]

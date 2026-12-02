@@ -14,7 +14,10 @@ pub fn router() -> Router<AppState> {
         .route("/api/stacks", delete(delete_stacks_handler))
         .route("/api/stacks/{id}", get(get_stack_handler))
         .route("/api/stacks/{id}", put(update_stack_handler))
-        .route("/api/stacks/{id}", axum::routing::patch(update_stack_handler))
+        .route(
+            "/api/stacks/{id}",
+            axum::routing::patch(update_stack_handler),
+        )
         .route("/api/stacks/{id}", delete(delete_stack_handler))
         .route(
             "/api/stacks/{id}/assets/{assetId}",

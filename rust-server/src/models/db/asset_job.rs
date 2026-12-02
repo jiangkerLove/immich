@@ -371,6 +371,7 @@ pub struct PersonThumbnailJobData {
     pub original_path: String,
     pub exif_orientation: Option<String>,
     pub preview_path: Option<String>,
+    pub edits: Option<serde_json::Value>,
 }
 
 pub async fn get_person_thumbnail_job_data(
@@ -399,7 +400,18 @@ pub async fn get_person_thumbnail_job_data(
                   AND asset_file.type = 'preview'
                   AND asset_file."isEdited" = false
                 LIMIT 1
-            ) AS preview_path
+            ) AS preview_path,
+            (
+                SELECT COALESCE(json_agg(agg), '[]'::json)
+                FROM (
+                    SELECT
+                        asset_edit.action,
+                        asset_edit.parameters
+                    FROM asset_edit
+                    WHERE asset_edit."assetId" = asset.id
+                    ORDER BY asset_edit.sequence ASC
+                ) AS agg
+            ) AS edits
         FROM person
         INNER JOIN asset_face ON asset_face.id = person."faceAssetId"
         INNER JOIN asset ON asset_face."assetId" = asset.id
@@ -538,6 +550,7 @@ pub struct VideoConversionJob {
     pub color_transfer: Option<i16>,
     pub format_name: String,
     pub format_long_name: Option<String>,
+    pub is_fragmented: bool,
     pub audio_index: Option<i32>,
     pub audio_codec_name: Option<String>,
     pub files: Vec<VideoConversionFileRow>,
@@ -570,6 +583,7 @@ pub async fn get_for_video_conversion(
             asset_video."colorTransfer" AS color_transfer,
             asset_video."formatName" AS format_name,
             asset_video."formatLongName" AS format_long_name,
+            asset_video."isFragmented" AS is_fragmented,
             asset_audio.index AS audio_index,
             asset_audio."codecName" AS audio_codec_name,
             COALESCE(
@@ -683,6 +697,7 @@ struct VideoConversionQueryRow {
     color_transfer: Option<i16>,
     format_name: String,
     format_long_name: Option<String>,
+    is_fragmented: bool,
     audio_index: Option<i32>,
     audio_codec_name: Option<String>,
     files_json: Value,
@@ -708,6 +723,7 @@ impl VideoConversionQueryRow {
             color_transfer: self.color_transfer,
             format_name: self.format_name,
             format_long_name: self.format_long_name,
+            is_fragmented: self.is_fragmented,
             audio_index: self.audio_index,
             audio_codec_name: self.audio_codec_name,
             files,

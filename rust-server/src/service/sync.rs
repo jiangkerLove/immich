@@ -227,9 +227,15 @@ impl SyncService {
                 .map_err(ErrorResp::from)?;
         }
 
+        let mut tx = self.pool.begin().await.map_err(ErrorResp::from)?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            .execute(&mut *tx)
+            .await
+            .map_err(ErrorResp::from)?;
+
         let mut lines = Vec::new();
 
-        if is_pending_sync_reset(&self.pool, &session_id)
+        if is_pending_sync_reset(&mut *tx, &session_id)
             .await
             .map_err(ErrorResp::from)?
         {
@@ -240,10 +246,11 @@ impl SyncService {
                 &["reset"],
                 None,
             );
+            tx.commit().await.map_err(ErrorResp::from)?;
             return Ok(lines);
         }
 
-        let checkpoints = sync_checkpoint::get_all(&self.pool, &session_id)
+        let checkpoints = sync_checkpoint::get_all(&mut *tx, &session_id)
             .await
             .map_err(ErrorResp::from)?;
         let checkpoint_map = build_checkpoint_map(&checkpoints);
@@ -256,10 +263,11 @@ impl SyncService {
                 &["reset"],
                 None,
             );
+            tx.commit().await.map_err(ErrorResp::from)?;
             return Ok(lines);
         }
 
-        let now_id = sync_checkpoint::get_now(&self.pool)
+        let now_id = sync_checkpoint::get_now(&mut *tx)
             .await
             .map_err(ErrorResp::from)?;
         let options = SyncQueryOptions {
@@ -392,6 +400,7 @@ impl SyncService {
             None,
         );
 
+        tx.commit().await.map_err(ErrorResp::from)?;
         Ok(lines)
     }
 

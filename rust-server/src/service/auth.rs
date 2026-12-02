@@ -1,9 +1,12 @@
 use chrono::Utc;
 use sqlx::PgPool;
 
-use crate::constants::{LOGIN_DUMMY_HASH, LOGIN_URL};
+use crate::constants::{AUTH_CODE_TTL_SECS, LOGIN_DUMMY_HASH, LOGIN_URL};
 use crate::ext::bcrypt::{BcryptCompare, hash_bcrypt};
 use crate::models::db::api_key::ApiKeyRow;
+use crate::models::db::auth_challenge::{
+    AuthChallengeType, NewAuthChallenge, consume_challenge, create_challenge,
+};
 use crate::models::db::auth_permission::Permission;
 use crate::models::db::sessions::{AuthSession, NewSession, SessionPO};
 use crate::models::db::shared_links;
@@ -21,7 +24,7 @@ use crate::models::response::response::ErrorResp;
 use crate::models::response::user::UserAdminResponse;
 use crate::service::websocket::WebSocketHub;
 use crate::utils::checksum::decode_share_key;
-use crate::utils::crypto::{hash_sha256, random_bytes_as_text};
+use crate::utils::crypto::{hash_sha256, hash_sha256_base64url, random_bytes_as_text};
 use crate::utils::headers::AuthTokens;
 use crate::utils::permission::require_permission;
 
@@ -44,6 +47,62 @@ impl AuthService {
             db_pool,
             websocket: Some(websocket),
         }
+    }
+
+    pub async fn create_code(
+        &self,
+        auth: &AuthDto,
+        code_challenge: &str,
+    ) -> Result<AuthCodeResp, ErrorResp> {
+        require_permission(auth, Permission::SessionCreate)?;
+        if auth.session.is_none() {
+            return Err(ErrorResp::BadRequest(
+                "This endpoint can only be used with a session token".to_string(),
+            ));
+        }
+
+        let code = random_bytes_as_text(32);
+        create_challenge(
+            &self.db_pool,
+            &NewAuthChallenge {
+                challenge_type: AuthChallengeType::AppLogin,
+                challenge: hash_sha256_base64url(&code),
+                user_id: Some(auth.user.id),
+                code_challenge: Some(code_challenge.to_string()),
+                expires_at: Utc::now() + chrono::Duration::seconds(AUTH_CODE_TTL_SECS),
+            },
+        )
+        .await
+        .map_err(ErrorResp::from)?;
+
+        Ok(AuthCodeResp { code })
+    }
+
+    pub async fn exchange_code(
+        &self,
+        code: &str,
+        code_verifier: &str,
+        login_details: &LoginReq,
+    ) -> Result<LoginResp, ErrorResp> {
+        let record = consume_challenge(
+            &self.db_pool,
+            AuthChallengeType::AppLogin,
+            &hash_sha256_base64url(code),
+            Some(&hash_sha256_base64url(code_verifier)),
+        )
+        .await
+        .map_err(ErrorResp::from)?;
+
+        let user_id = record.and_then(|value| value.user_id);
+        let user = match user_id {
+            Some(user_id) => UserDb::select_full_by_id(&self.db_pool, &user_id)
+                .await
+                .map_err(ErrorResp::from)?,
+            None => None,
+        }
+        .ok_or_else(|| ErrorResp::Unauthorized("Invalid code".to_string()))?;
+
+        self.create_login_response(user, login_details).await
     }
 
     pub async fn login(
@@ -375,7 +434,9 @@ impl AuthService {
         }
 
         if let Some(session) = &tokens.session {
-            return self.validate_session(session, client).await;
+            return self
+                .validate_session(session, client, tokens.session_explicit)
+                .await;
         }
 
         if let Some(api_key) = &tokens.api_key {
@@ -444,6 +505,7 @@ impl AuthService {
         &self,
         token_value: &str,
         client: &crate::models::request::auth::LoginReq,
+        explicit: bool,
     ) -> Result<AuthDto, ErrorResp> {
         let token = hash_sha256(token_value);
         let session = SessionPO::query_by_token(&self.db_pool, &token)
@@ -487,12 +549,13 @@ impl AuthService {
             session: Some(AuthSession {
                 id: session.id.to_string(),
                 has_elevated_permission,
+                explicit,
             }),
             shared_link: None,
         })
     }
 
-    async fn create_login_response(
+    pub(crate) async fn create_login_response(
         &self,
         user_po: UserDb,
         _login_details: &LoginReq,
@@ -553,6 +616,12 @@ async fn oauth_logout_url(pool: &PgPool, id_token: Option<&str>) -> String {
         url.query_pairs_mut().append_pair("id_token_hint", token);
     }
     url.to_string()
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthCodeResp {
+    pub code: String,
 }
 
 pub(crate) fn normalize_email(email: &str) -> String {

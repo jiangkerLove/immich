@@ -1045,6 +1045,8 @@ impl JobService {
                 .await?;
             self.queue_json_job_empty(QUEUE_BACKGROUND, "SessionCleanup")
                 .await?;
+            self.queue_json_job_empty(QUEUE_BACKGROUND, "AuthChallengeCleanup")
+                .await?;
             self.queue_json_job_empty(QUEUE_BACKGROUND, "HlsSessionCleanup")
                 .await?;
             self.queue_json_job_empty(QUEUE_BACKGROUND, "AuditTableCleanup")

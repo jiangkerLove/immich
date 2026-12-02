@@ -12,7 +12,10 @@ pub fn public_router() -> Router<AppState> {
         .route("/api/oauth/mobile-redirect", get(mobile_redirect_handler))
         .route("/api/oauth/authorize", post(authorize_handler))
         .route("/api/oauth/callback", post(callback_handler))
-        .route("/api/oauth/backchannel-logout", post(backchannel_logout_handler))
+        .route(
+            "/api/oauth/backchannel-logout",
+            post(backchannel_logout_handler),
+        )
 }
 
 pub fn protected_router() -> Router<AppState> {

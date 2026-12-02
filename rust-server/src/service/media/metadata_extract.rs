@@ -162,7 +162,9 @@ impl MetadataExtractService {
             lens_model: lens_model(&media_tags),
             f_number: tag_validated_f64(&media_tags, "FNumber"),
             focal_length: tag_validated_f64(&media_tags, "FocalLength"),
-            iso: tag_validated_i32(&media_tags, "ISO"),
+            iso: tag_validated_i32(&media_tags, "RecommendedExposureIndex")
+                .or_else(|| tag_validated_i32(&media_tags, "StandardOutputSensitivity"))
+                .or_else(|| tag_validated_i32(&media_tags, "ISO")),
             latitude,
             longitude,
             city,
@@ -214,6 +216,7 @@ impl MetadataExtractService {
                 format_name: probe.format.format_name.clone(),
                 format_long_name: probe.format.format_long_name.clone(),
                 pixel_format: video.pixel_format.clone(),
+                is_fragmented: probe.format.is_fragmented,
             })
         });
 

@@ -9,7 +9,7 @@ use thumbhash::rgba_to_thumb_hash;
 use tokio::process::Command;
 use uuid::Uuid;
 
-use crate::models::db::asset_edit::AssetEditRow;
+use crate::models::db::asset_edit::{self, AssetEditRow};
 use crate::models::db::asset_job::{self, AssetFileJobRow, ThumbnailAssetJob, UpsertAssetFile};
 use crate::models::db::asset_ocr;
 use crate::models::db::face;
@@ -49,20 +49,52 @@ pub enum ThumbnailJobOutcome {
     Failed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ImageEffort {
+    Low,
+    Medium,
+    High,
+    Max,
+}
+
+impl ImageEffort {
+    fn parse(value: &str) -> Self {
+        match value.to_ascii_lowercase().as_str() {
+            "low" => Self::Low,
+            "high" => Self::High,
+            "max" => Self::Max,
+            _ => Self::Medium,
+        }
+    }
+
+    /// libwebp `compression_level` (parity with `native_core::io::Effort::webp`).
+    fn webp_compression_level(self) -> &'static str {
+        match self {
+            Self::Low => "2",
+            Self::Medium => "4",
+            Self::High => "5",
+            Self::Max => "6",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct ImageFormatConfig {
     preview_format: String,
     preview_size: u32,
     preview_quality: u8,
     preview_progressive: bool,
+    preview_effort: ImageEffort,
     thumbnail_format: String,
     thumbnail_size: u32,
     thumbnail_quality: u8,
     thumbnail_progressive: bool,
+    thumbnail_effort: ImageEffort,
     fullsize_enabled: bool,
     fullsize_format: String,
     fullsize_quality: u8,
     fullsize_progressive: bool,
+    fullsize_effort: ImageEffort,
     colorspace: String,
     extract_embedded: bool,
 }
@@ -76,12 +108,15 @@ impl Default for ImageFormatConfig {
             thumbnail_size: 250,
             preview_quality: 80,
             preview_progressive: false,
+            preview_effort: ImageEffort::Medium,
             thumbnail_quality: 80,
             thumbnail_progressive: false,
+            thumbnail_effort: ImageEffort::Medium,
             fullsize_enabled: false,
             fullsize_format: "jpeg".into(),
             fullsize_quality: 80,
             fullsize_progressive: false,
+            fullsize_effort: ImageEffort::Medium,
             colorspace: "p3".into(),
             extract_embedded: false,
         }
@@ -346,7 +381,14 @@ impl ThumbnailService {
             }),
             sequence: 0,
         };
-        let cropped = apply_edits(oriented, &[crop_edit]);
+        let asset_edits = asset_edit::from_action_parameters_json(data.edits);
+        let orientation_edits: Vec<AssetEditRow> = asset_edits
+            .into_iter()
+            .filter(|edit| edit.action != "crop")
+            .collect();
+        let mut thumbnail_edits = vec![crop_edit];
+        thumbnail_edits.extend(orientation_edits);
+        let cropped = apply_edits(oriented, &thumbnail_edits);
 
         let thumbnail_path = self
             .storage
@@ -358,6 +400,7 @@ impl ThumbnailService {
             "jpeg",
             config.thumbnail_quality,
             false,
+            config.thumbnail_effort,
         )?;
 
         asset_job::update_person_thumbnail_path(
@@ -579,6 +622,8 @@ impl ThumbnailService {
                     read_u32(preview, "quality", config.preview_quality as u32) as u8;
                 config.preview_progressive =
                     read_bool(preview, "progressive", config.preview_progressive);
+                config.preview_effort =
+                    ImageEffort::parse(&read_string(preview, "effort", "medium"));
             }
             if let Some(thumbnail) = image.get("thumbnail") {
                 config.thumbnail_format =
@@ -588,6 +633,8 @@ impl ThumbnailService {
                     read_u32(thumbnail, "quality", config.thumbnail_quality as u32) as u8;
                 config.thumbnail_progressive =
                     read_bool(thumbnail, "progressive", config.thumbnail_progressive);
+                config.thumbnail_effort =
+                    ImageEffort::parse(&read_string(thumbnail, "effort", "medium"));
             }
             if let Some(fullsize) = image.get("fullsize") {
                 config.fullsize_enabled = fullsize
@@ -599,6 +646,8 @@ impl ThumbnailService {
                     read_u32(fullsize, "quality", config.fullsize_quality as u32) as u8;
                 config.fullsize_progressive =
                     read_bool(fullsize, "progressive", config.fullsize_progressive);
+                config.fullsize_effort =
+                    ImageEffort::parse(&read_string(fullsize, "effort", "medium"));
             }
             config.colorspace = read_string(&image, "colorspace", &config.colorspace);
             config.extract_embedded = image
@@ -727,6 +776,7 @@ impl ThumbnailService {
             &config.preview_format,
             config.preview_quality,
             config.preview_progressive,
+            config.preview_effort,
         )?;
         write_resized(
             &decoded.image,
@@ -735,6 +785,7 @@ impl ThumbnailService {
             &config.thumbnail_format,
             config.thumbnail_quality,
             config.thumbnail_progressive,
+            config.thumbnail_effort,
         )?;
         if let Some(fullsize) = fullsize_path.as_ref() {
             if let Some(bytes) = decoded.embedded_jpeg.as_deref() {
@@ -756,6 +807,7 @@ impl ThumbnailService {
                     &config.fullsize_format,
                     config.fullsize_quality,
                     config.fullsize_progressive,
+                    config.fullsize_effort,
                 )?;
             }
         }
@@ -928,6 +980,7 @@ impl ThumbnailService {
             Some(config.preview_size),
             &config.preview_format,
             config.preview_quality,
+            config.preview_effort,
             video_ctx.as_ref(),
             false,
         )
@@ -938,6 +991,7 @@ impl ThumbnailService {
             Some(config.thumbnail_size),
             &config.thumbnail_format,
             config.thumbnail_quality,
+            config.thumbnail_effort,
             video_ctx.as_ref(),
             false,
         )
@@ -1339,11 +1393,29 @@ const RAW_EMBEDDED_PREVIEW_TAGS: &[(&str, EmbeddedPreviewKind)] = &[
     ("PreviewImage", EmbeddedPreviewKind::Jpeg),
 ];
 
+/// TypeScript `RAW_PHOTOMETRIC_INTERPRETATIONS` — raw sensor data, not displayable previews.
+const RAW_PHOTOMETRIC_INTERPRETATIONS: [i64; 2] = [32_803, 34_892];
+
 async fn extract_raw_embedded_preview(
     path: &str,
     min_size: u32,
 ) -> Result<Option<EmbeddedPreview>, String> {
+    let tag_names: Vec<&str> = RAW_EMBEDDED_PREVIEW_TAGS
+        .iter()
+        .map(|(tag, _)| *tag)
+        .collect();
+    let photometrics = exiftool::embedded_image_photometrics(path, &tag_names)
+        .await
+        .unwrap_or_default();
+
     for (tag, kind) in RAW_EMBEDDED_PREVIEW_TAGS {
+        if photometrics
+            .get(*tag)
+            .and_then(|p| *p)
+            .is_some_and(|p| RAW_PHOTOMETRIC_INTERPRETATIONS.contains(&p))
+        {
+            continue;
+        }
         let Ok(data) = exiftool::extract_binary_tag(path, tag).await else {
             continue;
         };
@@ -1376,7 +1448,17 @@ async fn extract_with_ffmpeg(input: &str, size: Option<u32>) -> Result<DynamicIm
         .tempfile()
         .map_err(|err| err.to_string())?;
     let temp_path = temp.path().to_path_buf();
-    render_with_ffmpeg(input, &temp_path, size, "png", 90, None, true).await?;
+    render_with_ffmpeg(
+        input,
+        &temp_path,
+        size,
+        "png",
+        90,
+        ImageEffort::Medium,
+        None,
+        true,
+    )
+    .await?;
     decode_image_path(temp_path.to_str().unwrap()).await
 }
 
@@ -1409,6 +1491,7 @@ async fn render_with_ffmpeg(
     size: Option<u32>,
     format: &str,
     quality: u8,
+    effort: ImageEffort,
     video: Option<&VideoThumbnailContext>,
     short_edge: bool,
 ) -> Result<(), String> {
@@ -1460,6 +1543,8 @@ async fn render_with_ffmpeg(
                 "libwebp".into(),
                 "-quality".into(),
                 quality.to_string(),
+                "-compression_level".into(),
+                effort.webp_compression_level().into(),
             ]);
         }
         "jpeg" | "jpg" => {
@@ -1571,6 +1656,7 @@ fn write_resized(
     format: &str,
     quality: u8,
     progressive: bool,
+    effort: ImageEffort,
 ) -> Result<(), String> {
     StoragePaths::ensure_parent(output).map_err(|err| err.to_string())?;
     let (width, height) = image.dimensions();
@@ -1590,6 +1676,7 @@ fn write_resized(
         "png" => resized
             .save_with_format(output, ImageFormat::Png)
             .map_err(|err| err.to_string()),
+        "webp" => encode_still_webp(&resized, output, quality, effort),
         _ => {
             let _ = quality;
             resized
@@ -1597,6 +1684,45 @@ fn write_resized(
                 .map_err(|err| err.to_string())
         }
     }
+}
+
+fn encode_still_webp(
+    image: &DynamicImage,
+    output: &Path,
+    quality: u8,
+    effort: ImageEffort,
+) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+
+    let tmp = tempfile::NamedTempFile::new().map_err(|err| err.to_string())?;
+    image
+        .save_with_format(tmp.path(), ImageFormat::Png)
+        .map_err(|err| err.to_string())?;
+
+    let result = Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+        .arg(tmp.path())
+        .args([
+            "-c:v",
+            "libwebp",
+            "-quality",
+            &quality.to_string(),
+            "-compression_level",
+            effort.webp_compression_level(),
+        ])
+        .arg(output)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|err| format!("failed to run ffmpeg for webp: {err}"))?;
+
+    if !result.status.success() {
+        return Err(format!(
+            "ffmpeg webp encode failed: {}",
+            String::from_utf8_lossy(&result.stderr)
+        ));
+    }
+    Ok(())
 }
 
 fn compute_thumbhash(path: &Path) -> Result<Vec<u8>, String> {

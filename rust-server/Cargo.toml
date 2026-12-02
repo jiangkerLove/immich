@@ -64,6 +64,11 @@ zip = "2.2"
 tempfile = "3"
 flate2 = "1.0"
 rsa = { version = "0.9", features = ["sha2"] }
+webauthn-rs = { version = "0.6.2", features = [
+    "danger-allow-state-serialisation",
+    "danger-credential-internals",
+] }
+serde_cbor_2 = "0.13.0"
 
 #user_agent_parser
 user-agent-parser = "0.3.6"

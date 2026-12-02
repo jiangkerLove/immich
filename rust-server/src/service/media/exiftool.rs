@@ -154,6 +154,68 @@ pub fn tag_string_list(tags: &Value, name: &str) -> Vec<String> {
     }
 }
 
+/// Per embedded-image-tag photometric interpretation (matches TS `getEmbeddedImages`).
+pub async fn embedded_image_photometrics(
+    path: &str,
+    tags: &[&str],
+) -> Result<std::collections::HashMap<String, Option<i64>>, String> {
+    let mut command = Command::new("exiftool");
+    command
+        .arg("-g1")
+        .arg("-a")
+        .arg("-n")
+        .arg("-json")
+        .arg("-PhotometricInterpretation");
+    for tag in tags {
+        command.arg(format!("-{tag}"));
+    }
+    command.arg(path);
+
+    let output = run(command.stdout(Stdio::piped()).stderr(Stdio::piped())).await?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "exiftool embedded photometric read failed for {path}: {stderr}"
+        ));
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let parsed: Value = serde_json::from_str(&stdout).unwrap_or(Value::Null);
+
+    let mut out = std::collections::HashMap::new();
+    let Some(groups) = parsed.as_array() else {
+        return Ok(out);
+    };
+
+    for tag in tags {
+        let mut photometric = None;
+        for group in groups {
+            let Some(obj) = group.as_object() else {
+                continue;
+            };
+            if !obj.contains_key(*tag) {
+                continue;
+            }
+            photometric = obj
+                .get("PhotometricInterpretation")
+                .and_then(photometric_as_i64);
+        }
+        out.insert(tag.to_string(), photometric);
+    }
+
+    Ok(out)
+}
+
+fn photometric_as_i64(value: &Value) -> Option<i64> {
+    match value {
+        Value::Number(n) => n
+            .as_i64()
+            .or_else(|| n.as_u64().and_then(|u| i64::try_from(u).ok())),
+        Value::String(s) => s.parse().ok(),
+        _ => None,
+    }
+}
+
 pub async fn extract_binary_tag(path: &str, tag_name: &str) -> Result<Vec<u8>, String> {
     let mut command = Command::new("exiftool");
     command

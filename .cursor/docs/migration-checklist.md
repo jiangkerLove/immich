@@ -5,7 +5,7 @@
 > 集成主线：`dev-rust`（你说的 rust-dev）  
 > 上游同步：`main`
 
-最后更新：2026-09 全面审计（P0–P3 代码项完成；切流阻塞改为真实冒烟 / schema 锁定）  
+最后更新：2026-12-02（`main` → `dev-rust` 合并；行为 P0 一批已对齐；schema lock 仍有 12 条 Kysely ahead）  
 Cursor 规则：根目录 `AGENTS.md`、`.cursor/rules/`（**进度与计划只写本文，rules 不重复抄表**）  
 交互审计面板：Cursor canvas `rust-migration-audit`
 
@@ -17,8 +17,8 @@ Cursor 规则：根目录 `AGENTS.md`、`.cursor/rules/`（**进度与计划只�
 |------|------|
 | **代码面** | HTTP 全领域、66 JobName、19 队列、媒体/库/同步/搜索 API、WS、HLS、sqlx baseline、CLI — **已到位** |
 | **切流路径** | **服务器**：空目录里放 `docker-compose.yml` + `.env`，`docker compose up -d`（不克隆仓库）。**本机 Docker**：`cd rust-server && docker compose up -d --build`。**不用 Docker**：`cargo run` + Vite。说明只维护在 `rust-server/README.md` |
-| **真正阻塞** | 不是缺 API，而是：**真实 compose 冒烟未跑通**、**现有库 baseline 未验证锁定**、**维护模式 AppRestart 重启链路未在你的部署上确认** |
-| **下一步** | §11 行为差异已按表对齐。切流验证仍是 C2 → C1 → C3。 |
+| **真正阻塞** | **C1 冒烟**（含新迁移上生产库）与 **C3 维护重启**；P2：HDR/libvips、JXL effort、sync 实体行同事务加深 |
+| **下一步** | 提交本轮 parity → 重新打包部署跑迁移+冒烟（C1）→ 确认 C3；继续消化 §3.1 P2 / 上游新 Kysely。 |
 
 ---
 
@@ -120,12 +120,29 @@ Cursor 规则：根目录 `AGENTS.md`、`.cursor/rules/`（**进度与计划只�
 | # | 事项 | 说明 | 怎么做 |
 |---|------|------|--------|
 | C1 | **真实 compose 冒烟** | 单元测试不证明全链路 | `cd rust-server && docker compose up -d --build`；`rust-server/scripts/smoke.ps1`（登录→上传→缩略图→搜索；可选库扫描/备份） |
-| C2 | **现有库 schema 锁定** | Kysely 若 ahead of `baseline_lock` 会漂移 | `immich-admin migration-status` / `schema-check`；无 ahead 后再当生产 schema 源 |
+| C2 | **现有库 schema 锁定** | sqlx `2_sync_main_kysely.sql` + lock 已吸收此前 12 条 ahead；**现有生产库**仍需跑迁移并 `migration-status` 验证 | 部署后 `immich-admin migration-status` / `schema-check`；确认无新的 Kysely ahead |
 | C3 | **维护模式重启链路** | CLI/UI 写 DB + Redis `AppRestart` 后 `exit(0)` | 确认 compose/k8s **restart policy** 能拉起进维护或退出维护 |
 
 > 三项通过后，可认为「日常可无缝切到 Rust 单进程后端」。
 
-### P0 / P1 / P3 — 代码项（已完成）
+### 3.1 `main` 同步后行为对齐（2026-12-02 起轮询）
+
+| 优先级 | 项 | 状态 |
+|--------|-----|------|
+| C2 | sqlx `2_sync_main_kysely.sql` + `baseline_lock`（12 条 Kysely：passkey / person_user / auth_challenge / …） | ✅ |
+| P0 | Shared link `allowUpload` 默认 `false` | ✅ |
+| P0 | 跨域 cookie session 拒绝 + 媒体 `CORP: cross-origin` | ✅ |
+| P0 | `.hif` → `image/heif` | ✅ |
+| P0 | 人脸检测编辑预览 + bbox 逆变换；人物缩略图 rotate/mirror | ✅ |
+| P1 | `clear-failed` 分批；ISO 回退链；`hasCoordinates`；RAW photometric 过滤 | ✅ |
+| P1 | sync stream `REPEATABLE READ`（checkpoint 在事务内；实体行仍走 pool — 待加深） | ⚠️ 部分 |
+| P1 | App login code exchange + Passkeys/WebAuthn API + AuthChallengeCleanup | ✅ |
+| P1 | Person sharing `/api/people/users`；`POST /api/people/merge` | ✅ |
+| P1 | Maintenance WS `MaintenanceStatusV1` on connect | ✅ |
+| P1 | `isFragmented` 检测/存储/remux；thumbnail `effort`→webp；face 读路径用 denormalized 列；请求日志脱敏 | ✅ |
+| P2 | HDR/libvips/JXL native、job completed telemetry、sync 实体行进 RR 事务、resource WS 缓存失效 | ⏳ |
+
+### P0 / P1 / P3 — 历史代码项（已完成）
 
 | 优先级 | 项 | 状态 |
 |--------|-----|------|

@@ -147,7 +147,10 @@ pub async fn delete_by_id(pool: &Pool<Postgres>, id: &Uuid) -> Result<(), sqlx::
     Ok(())
 }
 
-pub async fn delete_asset_file(pool: &Pool<Postgres>, file_asset_id: &Uuid) -> Result<(), sqlx::Error> {
+pub async fn delete_asset_file(
+    pool: &Pool<Postgres>,
+    file_asset_id: &Uuid,
+) -> Result<(), sqlx::Error> {
     sqlx::query(r#"DELETE FROM asset_file WHERE id = $1"#)
         .bind(file_asset_id)
         .execute(pool)
@@ -241,12 +244,10 @@ pub async fn get_asset_file_paths_by_paths(
     if paths.is_empty() {
         return Ok(vec![]);
     }
-    sqlx::query_as::<_, AssetFilePathRow>(
-        r#"SELECT path FROM asset_file WHERE path = ANY($1)"#,
-    )
-    .bind(paths)
-    .fetch_all(pool)
-    .await
+    sqlx::query_as::<_, AssetFilePathRow>(r#"SELECT path FROM asset_file WHERE path = ANY($1)"#)
+        .bind(paths)
+        .fetch_all(pool)
+        .await
 }
 
 #[derive(Debug, FromRow)]

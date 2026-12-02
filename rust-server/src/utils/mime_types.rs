@@ -39,7 +39,7 @@ const CONTENT_TYPES: &[(&str, &str)] = &[
     (".gif", "image/gif"),
     (".heic", "image/heic"),
     (".heif", "image/heif"),
-    (".hif", "image/hif"),
+    (".hif", "image/heif"),
     (".iiq", "image/iiq"),
     (".insp", "image/jpeg"),
     (".jp2", "image/jp2"),
@@ -214,6 +214,7 @@ mod tests {
     fn raw_lookup_uses_image_slash_types() {
         assert_eq!(lookup("photo.dng"), "image/dng");
         assert_eq!(lookup("photo.CR2"), "image/cr2");
+        assert_eq!(lookup("photo.hif"), "image/heif");
         assert_eq!(lookup("clip.mp4"), "video/mp4");
         assert_eq!(lookup("unknown.bin"), "application/octet-stream");
     }

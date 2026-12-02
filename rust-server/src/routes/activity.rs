@@ -11,6 +11,9 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/activities", get(get_activities_handler))
         .route("/api/activities", post(create_activity_handler))
-        .route("/api/activities/statistics", get(get_activity_statistics_handler))
+        .route(
+            "/api/activities/statistics",
+            get(get_activity_statistics_handler),
+        )
         .route("/api/activities/{id}", delete(delete_activity_handler))
 }

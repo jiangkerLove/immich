@@ -276,6 +276,7 @@ fn workflow_auth(user_id: &Uuid) -> AuthDto {
         session: Some(AuthSession {
             id: "workflow".to_string(),
             has_elevated_permission: true,
+            explicit: true,
         }),
         shared_link: None,
     }

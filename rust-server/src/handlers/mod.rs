@@ -13,6 +13,7 @@ pub mod auth;
 pub mod memory;
 pub mod notification;
 pub mod oauth;
+pub mod passkey;
 pub mod server;
 pub mod session;
 pub mod person;

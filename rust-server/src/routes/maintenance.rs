@@ -13,7 +13,10 @@ pub fn public_router() -> Router<AppState> {
             "/api/admin/maintenance/status",
             get(maintenance_status_handler),
         )
-        .route("/api/admin/maintenance/login", post(maintenance_login_handler))
+        .route(
+            "/api/admin/maintenance/login",
+            post(maintenance_login_handler),
+        )
 }
 
 pub fn protected_router() -> Router<AppState> {

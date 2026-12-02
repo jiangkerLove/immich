@@ -1,7 +1,10 @@
 use sqlx::{Pool, Postgres};
 use uuid::Uuid;
 
-pub async fn restore_all_for_user(pool: &Pool<Postgres>, user_id: &Uuid) -> Result<u64, sqlx::Error> {
+pub async fn restore_all_for_user(
+    pool: &Pool<Postgres>,
+    user_id: &Uuid,
+) -> Result<u64, sqlx::Error> {
     let result = sqlx::query(
         r#"
             UPDATE asset

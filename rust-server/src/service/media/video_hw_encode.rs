@@ -4,7 +4,7 @@ use crate::service::media::ffmpeg_tonemap::{
     tonemapx_filter,
 };
 use crate::utils::hls::supported_codecs_for_accel;
-use crate::utils::video_interfaces::{resolve_hw_device, VideoInterfaces};
+use crate::utils::video_interfaces::{VideoInterfaces, resolve_hw_device};
 
 #[derive(Debug, Clone)]
 pub struct VideoHwConfig<'a> {
@@ -165,11 +165,9 @@ pub fn build_hw_video_filter(
         "vaapi" => build_vaapi_vf(config, asset, target_res, config.accel_decode),
         "qsv" => build_qsv_vf(config, asset, target_res, config.accel_decode),
         "rkmpp" => {
-            return build_rkmpp_vf(config, interfaces, asset, target_res, config.accel_decode)
+            return build_rkmpp_vf(config, interfaces, asset, target_res, config.accel_decode);
         }
-        "v4l2m2m" => {
-            return build_cpu_vf(config, asset, target_res)
-        }
+        "v4l2m2m" => return build_cpu_vf(config, asset, target_res),
         _ => return None,
     };
     if chain.is_empty() { None } else { Some(chain) }
@@ -261,10 +259,7 @@ pub fn append_hw_rate_options(args: &mut Vec<String>, config: &VideoHwConfig<'_>
         }
         "vaapi" => {
             if is_vp9 {
-                args.extend([
-                    "-bsf:v".into(),
-                    "vp9_raw_reorder,vp9_superframe".into(),
-                ]);
+                args.extend(["-bsf:v".into(), "vp9_raw_reorder,vp9_superframe".into()]);
             }
             if let Some(level) = qsv_vaapi_preset(config.preset) {
                 args.extend(["-compression_level".into(), level]);
@@ -349,9 +344,7 @@ fn build_nvenc_vf(
     let tone_map = should_tone_map_i16(config.tonemap, asset.color_transfer);
     let mut filters = Vec::new();
     if hw_decode {
-        if should_scale(asset, target_res)
-            || (!tone_map && !asset.pixel_format.ends_with("420p"))
-        {
+        if should_scale(asset, target_res) || (!tone_map && !asset.pixel_format.ends_with("420p")) {
             filters.push(format!("scale_cuda={scale}"));
         }
         if tone_map {
@@ -386,7 +379,9 @@ fn build_vaapi_vf(
     let mut filters = Vec::new();
     if hw_decode {
         if !tone_map && !asset.pixel_format.ends_with("420p") {
-            filters.push(format!("scale_vaapi={scale}:mode=hq:out_range=pc:format=nv12"));
+            filters.push(format!(
+                "scale_vaapi={scale}:mode=hq:out_range=pc:format=nv12"
+            ));
         } else if should_scale(asset, target_res) {
             filters.push(format!("scale_vaapi={scale}:mode=hq:out_range=pc"));
         }
@@ -399,7 +394,9 @@ fn build_vaapi_vf(
         }
         filters.push("hwupload=extra_hw_frames=64".into());
         if should_scale(asset, target_res) {
-            filters.push(format!("scale_vaapi={scale}:mode=hq:out_range=pc:format=nv12"));
+            filters.push(format!(
+                "scale_vaapi={scale}:mode=hq:out_range=pc:format=nv12"
+            ));
         }
     }
     filters.join(",")
@@ -416,7 +413,9 @@ fn build_qsv_vf(
     let mut filters = Vec::new();
     if hw_decode {
         if !tone_map && !asset.pixel_format.ends_with("420p") {
-            filters.push(format!("scale_qsv={scale}:async_depth=4:mode=hq:format=nv12"));
+            filters.push(format!(
+                "scale_qsv={scale}:async_depth=4:mode=hq:format=nv12"
+            ));
         } else if should_scale(asset, target_res) {
             filters.push(format!("scale_qsv={scale}:async_depth=4:mode=hq"));
         }
@@ -602,6 +601,7 @@ mod tests {
             color_transfer: Some(16),
             format_name: "mp4".into(),
             format_long_name: None,
+            is_fragmented: false,
             audio_index: Some(1),
             audio_codec_name: Some("aac".into()),
             files: Vec::new(),

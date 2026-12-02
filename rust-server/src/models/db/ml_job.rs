@@ -290,7 +290,11 @@ pub struct DetectFacesAssetRow {
     pub id: Uuid,
     pub visibility: AssetVisibility,
     pub preview_path: Option<String>,
-    pub preview_file_count: i64,
+    pub preview_is_edited: bool,
+    pub exif_image_width: Option<i32>,
+    pub exif_image_height: Option<i32>,
+    pub orientation: Option<String>,
+    pub edits: Option<serde_json::Value>,
     pub faces: Option<serde_json::Value>,
 }
 
@@ -308,14 +312,34 @@ pub async fn get_for_detect_faces(
                     FROM asset_file
                     WHERE asset_file."assetId" = asset.id
                       AND asset_file.type = 'preview'
+                    ORDER BY asset_file."isEdited" DESC
                     LIMIT 1
                 ) AS preview_path,
+                COALESCE(
+                    (
+                        SELECT asset_file."isEdited"
+                        FROM asset_file
+                        WHERE asset_file."assetId" = asset.id
+                          AND asset_file.type = 'preview'
+                        ORDER BY asset_file."isEdited" DESC
+                        LIMIT 1
+                    ),
+                    false
+                ) AS preview_is_edited,
+                asset_exif."exifImageWidth" AS exif_image_width,
+                asset_exif."exifImageHeight" AS exif_image_height,
+                asset_exif.orientation,
                 (
-                    SELECT COUNT(*)::bigint
-                    FROM asset_file
-                    WHERE asset_file."assetId" = asset.id
-                      AND asset_file.type = 'preview'
-                ) AS preview_file_count,
+                    SELECT COALESCE(json_agg(agg), '[]'::json)
+                    FROM (
+                        SELECT
+                            asset_edit.action,
+                            asset_edit.parameters
+                        FROM asset_edit
+                        WHERE asset_edit."assetId" = asset.id
+                        ORDER BY asset_edit.sequence ASC
+                    ) AS agg
+                ) AS edits,
                 (
                     SELECT COALESCE(json_agg(af), '[]'::json)
                     FROM (

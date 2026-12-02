@@ -80,6 +80,9 @@ pub async fn run(mode: ServerMode) {
 
     let app = router
         .route_layer(middleware::from_fn(telemetry::track_http_metrics))
+        .route_layer(middleware::from_fn(
+            crate::middleware::request_log::log_requests,
+        ))
         .route_layer(middleware::from_fn(user_agent::user_agent))
         .route_layer(middleware::from_fn(cors::cors))
         .layer(websocket_layer)

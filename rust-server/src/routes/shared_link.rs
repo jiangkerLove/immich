@@ -15,8 +15,17 @@ pub fn router() -> Router<AppState> {
         .route("/api/shared-links/me", get(get_my_shared_link_handler))
         .route("/api/shared-links/{id}", get(get_shared_link_handler))
         .route("/api/shared-links", post(create_shared_link_handler))
-        .route("/api/shared-links/{id}", axum::routing::patch(update_shared_link_handler))
+        .route(
+            "/api/shared-links/{id}",
+            axum::routing::patch(update_shared_link_handler),
+        )
         .route("/api/shared-links/{id}", delete(delete_shared_link_handler))
-        .route("/api/shared-links/{id}/assets", put(add_shared_link_assets_handler))
-        .route("/api/shared-links/{id}/assets", delete(remove_shared_link_assets_handler))
+        .route(
+            "/api/shared-links/{id}/assets",
+            put(add_shared_link_assets_handler),
+        )
+        .route(
+            "/api/shared-links/{id}/assets",
+            delete(remove_shared_link_assets_handler),
+        )
 }

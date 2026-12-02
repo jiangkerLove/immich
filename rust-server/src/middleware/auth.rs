@@ -5,11 +5,17 @@ use axum::response::Response;
 
 use crate::app_state::AppState;
 use crate::models::response::response::handler_err;
-use crate::utils::headers::{extract_auth_tokens, get_shared_link_tokens, parse_query_params};
+use crate::utils::headers::{
+    extract_auth_tokens, get_shared_link_tokens, is_cross_origin_request, parse_query_params,
+};
 
 const PUBLIC_ROUTES: &[&str] = &[
     "/api/auth/login",
     "/api/auth/admin-sign-up",
+    "/api/auth/exchange",
+    "/api/passkeys/authentication/start",
+    "/api/passkeys/authentication/finish",
+    "/.well-known/webauthn",
     "/api/oauth/mobile-redirect",
     "/api/oauth/authorize",
     "/api/oauth/callback",
@@ -94,6 +100,22 @@ pub async fn require_auth(
     let query_params = parse_query_params(req.uri().to_string().as_str());
     let tokens = extract_auth_tokens(req.headers(), &query_params);
     let shared_link_tokens = get_shared_link_tokens(req.headers());
+
+    // Cookie session must not authenticate cross-origin non-safe requests (TS #33288).
+    if tokens.session.is_some()
+        && !tokens.session_explicit
+        && is_cross_origin_request(req.headers(), req.method().as_str())
+    {
+        tracing::warn!(
+            "Blocked cross-origin request: origin={:?}, host={:?}, sec-fetch-site={:?}",
+            req.headers().get(axum::http::header::ORIGIN),
+            req.headers().get(axum::http::header::HOST),
+            req.headers().get("sec-fetch-site"),
+        );
+        return handler_err(crate::models::response::response::ErrorResp::Forbidden(
+            "Cross-origin request blocked".to_string(),
+        ));
+    }
 
     let client = req
         .extensions()

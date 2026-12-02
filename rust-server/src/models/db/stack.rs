@@ -64,7 +64,10 @@ pub async fn get_by_id(pool: &Pool<Postgres>, id: &Uuid) -> Result<Option<StackR
     .await
 }
 
-pub async fn list_asset_ids(pool: &Pool<Postgres>, stack_id: &Uuid) -> Result<Vec<Uuid>, sqlx::Error> {
+pub async fn list_asset_ids(
+    pool: &Pool<Postgres>,
+    stack_id: &Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
     sqlx::query_scalar(
         r#"
             SELECT id

@@ -311,6 +311,7 @@ impl UserService {
             file_name: None,
             cache_control: CacheControl::None,
             range: None,
+            allow_cross_origin: false,
         })
         .await
     }

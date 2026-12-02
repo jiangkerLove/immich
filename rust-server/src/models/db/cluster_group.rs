@@ -305,10 +305,7 @@ pub async fn can_delete_request(
     .await
 }
 
-pub async fn user_exists(
-    pool: &Pool<Postgres>,
-    user_id: &Uuid,
-) -> Result<bool, sqlx::Error> {
+pub async fn user_exists(pool: &Pool<Postgres>, user_id: &Uuid) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
         r#"
         SELECT EXISTS(

@@ -16,10 +16,9 @@ pub async fn cors(req: Request, next: Next) -> Result<Response, StatusCode> {
         "Access-Control-Allow-Credentials",
         HeaderValue::from_static("true"),
     );
-    parts.headers.insert(
-        "Access-Control-Allow-Origin",
-        HeaderValue::from_static("*"),
-    );
+    parts
+        .headers
+        .insert("Access-Control-Allow-Origin", HeaderValue::from_static("*"));
     parts.headers.insert(
         "Access-Control-Allow-Methods",
         HeaderValue::from_static("OPTIONS,GET,POST,DELETE,PUT,PATCH"),
@@ -28,10 +27,9 @@ pub async fn cors(req: Request, next: Next) -> Result<Response, StatusCode> {
         "Access-Control-Allow-Headers",
         HeaderValue::from_static("*"),
     );
-    parts.headers.insert(
-        "Access-Control-Max-Age",
-        HeaderValue::from_static("3600"),
-    );
+    parts
+        .headers
+        .insert("Access-Control-Max-Age", HeaderValue::from_static("3600"));
 
     Ok(Response::from_parts(parts, body))
 }

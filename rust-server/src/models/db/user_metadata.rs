@@ -28,7 +28,6 @@ impl UserMetadataKey {
     }
 }
 
-
 #[derive(Serialize, Debug, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct UserPreferencePO {
@@ -61,7 +60,6 @@ impl Default for UserPreferencePO {
     }
 }
 
-
 #[derive(Serialize, Debug, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct FoldersPO {
@@ -85,9 +83,7 @@ pub struct MemoriesPO {
 }
 impl Default for MemoriesPO {
     fn default() -> Self {
-        MemoriesPO {
-            enabled: true,
-        }
+        MemoriesPO { enabled: true }
     }
 }
 
@@ -114,9 +110,7 @@ pub struct RatingsPO {
 }
 impl Default for RatingsPO {
     fn default() -> Self {
-        RatingsPO {
-            enabled: false,
-        }
+        RatingsPO { enabled: false }
     }
 }
 
@@ -196,12 +190,15 @@ pub struct PurchasePO {
 impl Default for PurchasePO {
     fn default() -> Self {
         let naive = NaiveDate::from_ymd_opt(2022, 2, 11)
-            .unwrap().and_hms_opt(16, 0, 0).unwrap();
+            .unwrap()
+            .and_hms_opt(16, 0, 0)
+            .unwrap();
 
         // 2. 转换为 UTC 时间
         let utc_datetime: DateTime<Utc> = DateTime::<Utc>::from_naive_utc_and_offset(naive, Utc);
         PurchasePO {
-            hide_buy_button_until: utc_datetime.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            hide_buy_button_until: utc_datetime
+                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
             show_support_badge: true,
         }
     }
@@ -215,10 +212,11 @@ pub struct CastPO {
 
 impl Default for CastPO {
     fn default() -> Self {
-        CastPO { g_cast_enabled: false }
+        CastPO {
+            g_cast_enabled: false,
+        }
     }
 }
-
 
 #[derive(Clone, Serialize, Debug, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
@@ -315,7 +313,10 @@ impl UserMetadataPO {
         Ok(())
     }
 
-    pub async fn delete_onboarding(pool: &Pool<Postgres>, user_id: &Uuid) -> Result<(), sqlx::Error> {
+    pub async fn delete_onboarding(
+        pool: &Pool<Postgres>,
+        user_id: &Uuid,
+    ) -> Result<(), sqlx::Error> {
         sqlx::query(
             r#"
             DELETE FROM user_metadata
@@ -376,7 +377,9 @@ impl UserMetadataPO {
         .fetch_optional(pool)
         .await?;
 
-        Ok(row.map(|(value,)| value).unwrap_or_else(|| serde_json::json!({})))
+        Ok(row
+            .map(|(value,)| value)
+            .unwrap_or_else(|| serde_json::json!({})))
     }
 
     pub async fn upsert_preferences_json(

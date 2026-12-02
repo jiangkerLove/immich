@@ -11,7 +11,10 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/partners", get(get_partners_handler))
         .route("/api/partners", post(create_partner_handler))
-        .route("/api/partners/{id}", post(create_partner_deprecated_handler))
+        .route(
+            "/api/partners/{id}",
+            post(create_partner_deprecated_handler),
+        )
         .route("/api/partners/{id}", put(update_partner_handler))
         .route("/api/partners/{id}", delete(delete_partner_handler))
 }

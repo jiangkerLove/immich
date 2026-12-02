@@ -98,6 +98,15 @@ impl MaintenanceWorkerRuntime {
         }
     }
 
+    pub async fn websocket_connect_status(&self, is_authenticated: bool) -> MaintenanceStatusResp {
+        let status = self.status.read().await.clone();
+        if is_authenticated {
+            status
+        } else {
+            crate::service::maintenance::public_maintenance_status(&status)
+        }
+    }
+
     pub async fn status(&self, jwt: Option<&str>) -> MaintenanceStatusResp {
         if let Some(token) = jwt {
             if self.login(token).await.is_ok() {

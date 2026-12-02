@@ -412,13 +412,20 @@ fn is_remux_required(config: &FfmpegConfig, asset: &VideoConversionJob) -> bool 
         return false;
     }
 
+    let fragmented = asset.is_fragmented
+        || crate::service::media::ffprobe::is_fragmented_mov(
+            asset.format_long_name.as_deref().unwrap_or(""),
+            asset.frame_count,
+        );
+
     let container =
         normalized_container_name(&asset.format_name, asset.format_long_name.as_deref());
-    container != "mp4"
-        && !config
-            .accepted_containers
-            .iter()
-            .any(|accepted| accepted.eq_ignore_ascii_case(&container))
+    fragmented
+        || (container != "mp4"
+            && !config
+                .accepted_containers
+                .iter()
+                .any(|accepted| accepted.eq_ignore_ascii_case(&container)))
 }
 
 fn normalized_container_name(format_name: &str, format_long_name: Option<&str>) -> String {
@@ -563,12 +570,7 @@ fn build_ffmpeg_args(
         }
     }
     // NVENC: suppress -refs when 0 < bframes < 3 and refs < 3.
-    if use_hw
-        && config.accel == "nvenc"
-        && bframes > 0
-        && bframes < 3
-        && refs < 3
-    {
+    if use_hw && config.accel == "nvenc" && bframes > 0 && bframes < 3 && refs < 3 {
         refs = 0;
     }
 
@@ -591,8 +593,7 @@ fn build_ffmpeg_args(
         args.push(gop.to_string());
     }
 
-    if use_hw && config.accel == "qsv" && config.target_video_codec.eq_ignore_ascii_case("vp9")
-    {
+    if use_hw && config.accel == "qsv" && config.target_video_codec.eq_ignore_ascii_case("vp9") {
         args.extend(["-low_power".into(), "1".into()]);
     }
 
@@ -812,7 +813,9 @@ async fn run_ffmpeg_two_pass(args: &[String], output: &Path) -> Result<(), Strin
     run_ffmpeg(&pass1).await?;
 
     let mut pass2 = args.to_vec();
-    let final_out = pass2.pop().unwrap_or_else(|| output.to_string_lossy().into_owned());
+    let final_out = pass2
+        .pop()
+        .unwrap_or_else(|| output.to_string_lossy().into_owned());
     pass2.extend([
         "-pass".into(),
         "2".into(),
@@ -905,6 +908,7 @@ mod tests {
             color_transfer: None,
             format_name: "mp4".into(),
             format_long_name: None,
+            is_fragmented: false,
             audio_index: Some(1),
             audio_codec_name: Some("aac".into()),
             files: Vec::new(),
@@ -919,6 +923,16 @@ mod tests {
             get_transcode_target(&config, &asset),
             TranscodeTarget::Video
         );
+    }
+
+    #[test]
+    fn fragmented_mov_requires_remux_even_in_mp4_container() {
+        let config = FfmpegConfig::default();
+        let mut asset = sample_asset();
+        asset.format_name = "mov".into();
+        asset.format_long_name = Some("QuickTime / MOV".into());
+        asset.is_fragmented = true;
+        assert!(is_remux_required(&config, &asset));
     }
 
     #[test]

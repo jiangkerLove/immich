@@ -2,9 +2,7 @@ use axum::Router;
 use axum::routing::{delete, get, post};
 
 use crate::app_state::AppState;
-use crate::handlers::sync::{
-    delete_ack_handler, get_ack_handler, set_ack_handler, stream_handler,
-};
+use crate::handlers::sync::{delete_ack_handler, get_ack_handler, set_ack_handler, stream_handler};
 
 pub fn router() -> Router<AppState> {
     Router::new()

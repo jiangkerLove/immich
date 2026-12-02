@@ -12,7 +12,10 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/workflows", post(create_workflow_handler))
         .route("/api/workflows", get(search_workflows_handler))
-        .route("/api/workflows/triggers", get(get_workflow_triggers_handler))
+        .route(
+            "/api/workflows/triggers",
+            get(get_workflow_triggers_handler),
+        )
         .route("/api/workflows/{id}", get(get_workflow_handler))
         .route("/api/workflows/{id}/share", get(get_workflow_share_handler))
         .route("/api/workflows/{id}", put(update_workflow_handler))

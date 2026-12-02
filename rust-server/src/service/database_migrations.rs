@@ -447,16 +447,28 @@ mod tests {
                 .any(|name| name.contains("ClusterGroups"))
         );
         assert!(
-            INCREMENTAL_SQLX_COVERAGE.is_empty(),
-            "baseline not locked yet — keep a single sqlx v1 until intentional upstream sync"
+            !INCREMENTAL_SQLX_COVERAGE.is_empty(),
+            "expected sqlx incremental coverage after main sync (v2+)"
         );
-        assert_eq!(
-            MIGRATOR
+        assert!(
+            INCREMENTAL_SQLX_COVERAGE
                 .iter()
-                .filter(|m| !m.migration_type.is_down_migration())
-                .count(),
-            1,
-            "expected only sqlx migration version 1 until post-baseline sync"
+                .any(|entry| entry.sqlx_version == 2),
+            "expected incremental coverage for sqlx version 2"
+        );
+        let sqlx_up = MIGRATOR
+            .iter()
+            .filter(|m| !m.migration_type.is_down_migration())
+            .count();
+        assert!(
+            sqlx_up >= 2,
+            "expected sqlx migrations v1 baseline + v2+ sync, got {sqlx_up}"
+        );
+        assert!(
+            FUSED_KYSELY_MIGRATIONS
+                .iter()
+                .any(|name| name.contains("AddPasskeyTable")),
+            "passkey Kysely migration should be in fused lock"
         );
     }
 }

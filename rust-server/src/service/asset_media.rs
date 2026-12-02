@@ -328,6 +328,7 @@ impl AssetMediaService {
             file_name: Some(file_name),
             cache_control: CacheControl::PrivateWithCache,
             range,
+            allow_cross_origin: auth.allows_cross_origin_resource(),
         })
         .await
     }
@@ -384,6 +385,7 @@ impl AssetMediaService {
             file_name: Some(file_name),
             cache_control: CacheControl::PrivateWithCache,
             range,
+            allow_cross_origin: auth.allows_cross_origin_resource(),
         })
         .await
     }
@@ -406,6 +408,7 @@ impl AssetMediaService {
             file_name: None,
             cache_control: CacheControl::PrivateWithCache,
             range,
+            allow_cross_origin: auth.allows_cross_origin_resource(),
         })
         .await
     }

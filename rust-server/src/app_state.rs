@@ -88,6 +88,7 @@ pub struct Services {
     pub plugin: PluginService,
     pub workflow: WorkflowService,
     pub auth_admin: AuthAdminService,
+    pub passkey: crate::service::passkey::PasskeyService,
 }
 
 impl Services {
@@ -102,8 +103,9 @@ impl Services {
         let jobs = JobService::new(redis_url.clone());
         let library_path = storage.media_location().to_path_buf();
         let albums = AlbumService::new(pool.clone(), jobs.clone(), websocket.clone());
+        let auth = AuthService::with_websocket(pool.clone(), websocket.clone());
         Self {
-            auth: AuthService::with_websocket(pool.clone(), websocket.clone()),
+            auth: auth.clone(),
             user: UserService::new(pool.clone(), storage.clone(), jobs.clone()),
             server: ServerService::new(
                 pool.clone(),
@@ -169,6 +171,7 @@ impl Services {
             plugin: PluginService::new(pool.clone()),
             workflow: WorkflowService::new(pool.clone()),
             auth_admin: AuthAdminService::new(pool.clone()),
+            passkey: crate::service::passkey::PasskeyService::new(pool.clone(), auth),
         }
     }
 }
@@ -396,6 +399,7 @@ impl AppState {
             websocket.clone(),
         )
         .await;
+        websocket.attach_maintenance_worker(maintenance_worker.clone());
 
         (
             Self {

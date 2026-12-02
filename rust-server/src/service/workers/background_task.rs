@@ -76,6 +76,10 @@ impl BackgroundTaskProcessor {
                 .handle_session_cleanup()
                 .await
                 .map(|_| JobWorkerStatus::Success),
+            "AuthChallengeCleanup" => self
+                .handle_auth_challenge_cleanup()
+                .await
+                .map(|_| JobWorkerStatus::Success),
             "NotificationsCleanup" => self
                 .handle_notifications_cleanup()
                 .await
@@ -160,6 +164,16 @@ impl BackgroundTaskProcessor {
             .map_err(|err| err.to_string())?;
         if deleted > 0 {
             tracing::info!("deleted {deleted} expired session token(s)");
+        }
+        Ok(())
+    }
+
+    async fn handle_auth_challenge_cleanup(&self) -> Result<(), String> {
+        let deleted = crate::models::db::auth_challenge::delete_expired(&self.pool)
+            .await
+            .map_err(|err| err.to_string())?;
+        if deleted > 0 {
+            tracing::info!("deleted {deleted} expired auth challenges");
         }
         Ok(())
     }

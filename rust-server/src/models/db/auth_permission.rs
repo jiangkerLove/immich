@@ -121,6 +121,10 @@ pub enum Permission {
     PersonMerge,
     PersonReassign,
 
+    PasskeyRead,
+    PasskeyUpdate,
+    PasskeyDelete,
+
     SessionCreate,
     SessionRead,
     SessionUpdate,
@@ -329,6 +333,10 @@ impl Permission {
             Permission::PersonMerge => "person.merge",
             Permission::PersonReassign => "person.reassign",
 
+            Permission::PasskeyRead => "passkey.read",
+            Permission::PasskeyUpdate => "passkey.update",
+            Permission::PasskeyDelete => "passkey.delete",
+
             Permission::SessionCreate => "session.create",
             Permission::SessionRead => "session.read",
             Permission::SessionUpdate => "session.update",
@@ -533,6 +541,10 @@ impl Permission {
             "person.statistics" => Some(Permission::PersonStatistics),
             "person.merge" => Some(Permission::PersonMerge),
             "person.reassign" => Some(Permission::PersonReassign),
+
+            "passkey.read" => Some(Permission::PasskeyRead),
+            "passkey.update" => Some(Permission::PasskeyUpdate),
+            "passkey.delete" => Some(Permission::PasskeyDelete),
 
             "session.create" => Some(Permission::SessionCreate),
             "session.read" => Some(Permission::SessionRead),

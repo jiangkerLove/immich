@@ -202,13 +202,12 @@ pub async fn can_delete(
     user_id: &Uuid,
     activity_id: &Uuid,
 ) -> Result<bool, sqlx::Error> {
-    let owner: Option<(i32,)> = sqlx::query_as(
-        r#"SELECT 1 as ok FROM activity WHERE id = $1 AND "userId" = $2"#,
-    )
-    .bind(activity_id)
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await?;
+    let owner: Option<(i32,)> =
+        sqlx::query_as(r#"SELECT 1 as ok FROM activity WHERE id = $1 AND "userId" = $2"#)
+            .bind(activity_id)
+            .bind(user_id)
+            .fetch_optional(pool)
+            .await?;
     if owner.is_some() {
         return Ok(true);
     }
