@@ -4,12 +4,13 @@ use sqlx::{FromRow, Pool, Postgres};
 use uuid::Uuid;
 
 use super::person_schema::PersonSchema;
+use crate::utils::query::AssetVisibility;
 
 const DUPLICATE_SEARCH_LIMIT: i64 = 64;
 
 #[derive(Debug, Clone, FromRow)]
 pub struct OcrAssetRow {
-    pub visibility: String,
+    pub visibility: AssetVisibility,
     pub preview_path: Option<String>,
 }
 
@@ -87,7 +88,7 @@ pub struct DuplicateSearchAssetRow {
     pub owner_id: Uuid,
     pub duplicate_id: Option<Uuid>,
     pub stack_id: Option<Uuid>,
-    pub visibility: String,
+    pub visibility: AssetVisibility,
     pub embedding: Option<String>,
 }
 
@@ -287,7 +288,7 @@ pub struct DetectFaceAssetFace {
 #[derive(Debug, Clone, FromRow)]
 pub struct DetectFacesAssetRow {
     pub id: Uuid,
-    pub visibility: String,
+    pub visibility: AssetVisibility,
     pub preview_path: Option<String>,
     pub preview_file_count: i64,
     pub faces: Option<serde_json::Value>,
@@ -410,7 +411,7 @@ pub struct FacialRecognitionFaceRow {
     pub source_type: String,
     pub owner_id: Uuid,
     pub cluster_group_id: Option<Uuid>,
-    pub visibility: String,
+    pub visibility: AssetVisibility,
     pub file_created_at: DateTime<Utc>,
     pub embedding: Option<String>,
 }

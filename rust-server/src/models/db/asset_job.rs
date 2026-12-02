@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use crate::models::db::asset_edit::AssetEditRow;
 use crate::models::db::person_schema::PersonSchema;
+use crate::utils::query::AssetVisibility;
 
 #[derive(Debug, Clone, FromRow, Deserialize)]
 pub struct AssetFileJobRow {
@@ -212,7 +213,7 @@ pub async fn stream_for_thumbnail_job(
 #[derive(Debug, FromRow)]
 struct ThumbnailAssetQueryRow {
     id: Uuid,
-    visibility: String,
+    visibility: AssetVisibility,
     original_file_name: String,
     original_path: String,
     owner_id: Uuid,
@@ -246,7 +247,7 @@ impl ThumbnailAssetQueryRow {
         Ok(ThumbnailAssetJob {
             id: self.id,
             owner_id: self.owner_id,
-            visibility: self.visibility,
+            visibility: self.visibility.into(),
             original_file_name: self.original_file_name,
             original_path: self.original_path,
             asset_type: self.asset_type,

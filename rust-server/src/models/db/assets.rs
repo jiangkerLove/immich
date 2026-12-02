@@ -2,6 +2,8 @@ use chrono::{DateTime, Utc};
 use sqlx::{FromRow, Pool, Postgres};
 use uuid::Uuid;
 
+use crate::utils::query::AssetVisibility;
+
 #[derive(Debug, FromRow)]
 pub struct AssetOriginalRow {
     pub id: Uuid,
@@ -455,7 +457,7 @@ pub struct AssetDetailRow {
     pub file_modified_at: DateTime<Utc>,
     pub local_date_time: DateTime<Utc>,
     pub is_favorite: bool,
-    pub visibility: String,
+    pub visibility: AssetVisibility,
     pub deleted_at: Option<DateTime<Utc>>,
     pub is_offline: bool,
     pub library_id: Option<Uuid>,
@@ -1087,7 +1089,7 @@ pub struct AssetBasicRow {
     pub id: Uuid,
     pub owner_id: Uuid,
     pub asset_type: String,
-    pub visibility: String,
+    pub visibility: AssetVisibility,
     pub original_path: String,
     pub live_photo_video_id: Option<Uuid>,
 }

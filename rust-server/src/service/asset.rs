@@ -293,7 +293,13 @@ impl AssetService {
             let asset = assets::get_basic_by_id(&self.pool, asset_id)
                 .await?
                 .ok_or_else(|| ErrorResp::BadRequest("Asset not found".to_string()))?;
-            on_after_unlink(&self.pool, &self.jobs, &motion.id, &asset.visibility).await?;
+            on_after_unlink(
+                &self.pool,
+                &self.jobs,
+                &motion.id,
+                asset.visibility.as_str(),
+            )
+            .await?;
         }
 
         if exif_changed {

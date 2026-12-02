@@ -1,10 +1,12 @@
 use sqlx::{FromRow, Pool, Postgres};
 use uuid::Uuid;
 
+use crate::utils::query::AssetVisibility;
+
 #[derive(Debug, Clone, FromRow)]
 pub struct ClipEncodingAsset {
     pub id: Uuid,
-    pub visibility: String,
+    pub visibility: AssetVisibility,
     pub preview_path: Option<String>,
     pub preview_file_count: i64,
 }

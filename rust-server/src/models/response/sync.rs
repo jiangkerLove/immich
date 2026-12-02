@@ -60,7 +60,7 @@ impl From<&AssetDetailRow> for SyncAssetV2 {
             asset_type: row.asset_type.clone(),
             deleted_at: opt_dt(row.deleted_at),
             is_favorite: row.is_favorite,
-            visibility: row.visibility.clone(),
+            visibility: row.visibility.clone().into(),
             live_photo_video_id: opt_uuid(row.live_photo_video_id),
             stack_id: opt_uuid(row.stack_id),
             library_id: opt_uuid(row.library_id),

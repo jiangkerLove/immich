@@ -236,7 +236,7 @@ pub fn map_asset(
         is_archived: row.visibility == "archive",
         is_trashed: row.deleted_at.is_some(),
         is_offline: row.is_offline,
-        visibility: row.visibility.clone(),
+        visibility: row.visibility.clone().into(),
         exif_info: row.exif_json.as_ref().map(map_exif),
         tags: row.tags_json.as_ref().map(parse_tags),
         people: if auth.shared_link.is_some() {
