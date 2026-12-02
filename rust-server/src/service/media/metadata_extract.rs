@@ -80,8 +80,11 @@ impl MetadataExtractService {
             return Ok(MetadataExtractOutcome::NotFound);
         };
 
-        if !Path::new(&asset.original_path).exists() {
-            return Ok(MetadataExtractOutcome::Failed);
+        if tokio::fs::metadata(&asset.original_path).await.is_err() {
+            return Err(format!(
+                "media file does not exist or is unreadable: {}",
+                asset.original_path
+            ));
         }
 
         let should_probe = asset.asset_type == "VIDEO"

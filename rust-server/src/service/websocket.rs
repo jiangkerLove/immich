@@ -1,11 +1,10 @@
-use axum::http::HeaderMap;
 use redis::RedisError;
 use serde::Serialize;
 use socketioxide::SocketIo;
 use socketioxide::TransportType;
 use socketioxide::adapter::Adapter;
 use socketioxide::adapter::Emitter;
-use socketioxide::extract::{Extension, HttpExtension, SocketRef, State};
+use socketioxide::extract::{Extension, SocketRef, State};
 use socketioxide::handler::ConnectHandler;
 use socketioxide::layer::SocketIoLayer;
 use socketioxide_redis::{CustomRedisAdapter, RedisAdapterConfig, RedisAdapterCtr};
@@ -215,12 +214,15 @@ impl WebSocketHub {
 async fn auth_middleware<A: Adapter>(
     socket: SocketRef<A>,
     State(app_state): State<WebsocketAppState>,
-    HttpExtension(headers): HttpExtension<HeaderMap>,
 ) -> Result<(), &'static str> {
-    let tokens = extract_auth_tokens(&headers, &Default::default());
-    let shared_link_tokens = get_shared_link_tokens(&headers);
+    // Headers live on the Engine.IO request parts — not as an HttpExtension.
+    // HttpExtension<HeaderMap> looks in request.extensions and is usually empty,
+    // so every browser cookie/bearer auth failed and the UI showed "server offline".
+    let headers = &socket.req_parts().headers;
+    let tokens = extract_auth_tokens(headers, &Default::default());
+    let shared_link_tokens = get_shared_link_tokens(headers);
 
-    let client = crate::middleware::user_agent::login_details_from_headers(&headers);
+    let client = crate::middleware::user_agent::login_details_from_headers(headers);
     match app_state
         .auth
         .authenticate(&tokens, WS_PATH, &shared_link_tokens, &client)

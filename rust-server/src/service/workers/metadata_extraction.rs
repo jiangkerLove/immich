@@ -57,11 +57,15 @@ impl MetadataExtractionProcessor {
                 match self
                     .service
                     .extract_asset_metadata(&job.id, &entity_job)
-                    .await?
+                    .await
                 {
-                    MetadataExtractOutcome::Success => Ok(JobWorkerStatus::Success),
-                    MetadataExtractOutcome::NotFound => Ok(JobWorkerStatus::Success),
-                    MetadataExtractOutcome::Failed => Ok(JobWorkerStatus::Failed),
+                    Ok(MetadataExtractOutcome::Success) => Ok(JobWorkerStatus::Success),
+                    Ok(MetadataExtractOutcome::NotFound) => Ok(JobWorkerStatus::Success),
+                    Ok(MetadataExtractOutcome::Failed) => Ok(JobWorkerStatus::Failed),
+                    Err(err) => {
+                        tracing::error!("AssetExtractMetadata failed for {}: {err}", job.id);
+                        Err(err)
+                    }
                 }
             }
             "AssetExtractMetadataQueueAll" => {

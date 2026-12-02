@@ -127,7 +127,7 @@ pub async fn get_for_metadata_extraction(
             asset."isEdited" AS is_edited,
             asset."fileCreatedAt" AS file_created_at,
             asset."fileModifiedAt" AS file_modified_at,
-            COALESCE(asset_exif."lockedProperties", ARRAY[]::text[]) AS locked_properties,
+            COALESCE(asset_exif."lockedProperties", ARRAY[]::varchar[]) AS locked_properties,
             (
                 SELECT af.path
                 FROM asset_file af
