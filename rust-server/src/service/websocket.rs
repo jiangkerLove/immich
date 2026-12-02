@@ -70,7 +70,17 @@ impl WebSocketHub {
 
         let hub = Self::new(io.clone());
 
-        let _ = io.ns("/", on_connect.with(auth_middleware));
+        // Redis adapter returns a Future from ns(); dropping it never registers "/".
+        // Clients then get connect_error "Invalid namespace" and the UI shows Server Offline.
+        io.ns("/", on_connect.with(auth_middleware))
+            .await
+            .map_err(|err| {
+                RedisError::from((
+                    redis::ErrorKind::Io,
+                    "websocket namespace init failed",
+                    err.to_string(),
+                ))
+            })?;
 
         Ok((layer, hub))
     }
