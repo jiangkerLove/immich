@@ -40,6 +40,8 @@ jobs:
           username: ${{ secrets.ALIYUN_REGISTRY_USER }}
           password: ${{ secrets.ALIYUN_REGISTRY_PASSWORD }}
 
+      # progress=plain: 日志持续输出编译/推层进度，避免长时间无输出像卡死。
+      # 已有层由 registry 按 digest 跳过上传，无需额外 cache 配置。
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -48,6 +50,7 @@ jobs:
           platforms: linux/amd64
           provenance: false
           sbom: false
+          progress: plain
           tags: |
             registry.cn-hangzhou.aliyuncs.com/jiangker/immich:latest
             registry.cn-hangzhou.aliyuncs.com/jiangker/immich:${{ github.sha }}
