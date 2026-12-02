@@ -84,6 +84,14 @@ ENV NODE_ENV=production \
   REDIS_HOSTNAME=redis \
   IMMICH_MEDIA_LOCATION=/data
 
+# rust-server shells out to `exiftool` on PATH. Upstream TS uses
+# node_modules/exiftool-vendored.pl (often pruned by --no-optional deploy),
+# so install the system binary or metadataExtraction fails on every upload.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends libimage-exiftool-perl \
+  && rm -rf /var/lib/apt/lists/* \
+  && command -v exiftool
+
 COPY --from=server-builder /output/server-pruned ./server
 COPY --from=web-builder /usr/src/app/web/build /build/www
 COPY --from=rust-builder /build/rust-server/target/release/rust-server /usr/local/bin/rust-server
