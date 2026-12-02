@@ -12,6 +12,7 @@ use crate::models::response::asset::{AssetResponse, AssetStatsResponse, map_asse
 use crate::models::response::response::ErrorResp;
 use crate::service::access::require_assets_access;
 use crate::service::job::JobService;
+use crate::service::resource_paths::{Resource, asset_visibility_dependent_paths};
 use crate::service::websocket::WebSocketHub;
 use crate::utils::permission::require_permission;
 use crate::utils::query::parse_query_bool;
@@ -306,6 +307,20 @@ impl AssetService {
             self.jobs.queue_sidecar_write(asset_id).await?;
         }
 
+        let changes_visibility = dto.visibility.is_some();
+        let mut changed = vec![Resource::asset(asset_id)];
+        if dto.is_favorite.is_some() || changes_visibility {
+            changed.push(Resource::asset_statistics());
+        }
+        if changes_visibility {
+            changed.extend(asset_visibility_dependent_paths());
+        }
+        if dto.is_favorite.is_some() || dto.latitude.is_some() || dto.longitude.is_some() {
+            changed.push(Resource::map_markers());
+        }
+        self.websocket
+            .emit_resource_event([auth.user.id], changed, std::iter::empty::<String>());
+
         self.get(auth, asset_id).await
     }
 
@@ -366,6 +381,19 @@ impl AssetService {
 
         self.jobs.queue_sidecar_write_all(&dto.ids).await?;
 
+        let mut changed = vec![Resource::assets()];
+        if dto.visibility.is_some() {
+            changed.extend(asset_visibility_dependent_paths());
+        }
+        if dto.is_favorite.is_some() || dto.latitude.is_some() || dto.longitude.is_some() {
+            changed.push(Resource::map_markers());
+        }
+        if dto.duplicate_id.is_some() {
+            changed.push(Resource::duplicates());
+        }
+        self.websocket
+            .emit_resource_event([auth.user.id], changed, std::iter::empty::<String>());
+
         Ok(())
     }
 
@@ -377,6 +405,11 @@ impl AssetService {
         require_assets_access(&self.pool, auth, &dto.ids, Permission::AssetDelete).await?;
         let force = dto.force.unwrap_or(false);
         assets::trash_assets(&self.pool, &dto.ids, force).await?;
+
+        let mut changed = vec![Resource::assets()];
+        changed.extend(asset_visibility_dependent_paths());
+        self.websocket
+            .emit_resource_event([auth.user.id], changed, std::iter::empty::<String>());
 
         if force {
             // Match TS AssetDeleteAll → TrashService.onAssetsDelete → AssetEmptyTrash.

@@ -13,6 +13,7 @@ use crate::models::response::response::ErrorResp;
 use crate::service::access::{check_album_ids_access, require_album_access};
 use crate::service::db::DbService;
 use crate::service::job::JobService;
+use crate::service::resource_paths::Resource;
 use crate::service::websocket::WebSocketHub;
 use crate::utils::permission::require_permission;
 use crate::utils::preferences::resolve_preferences;
@@ -376,16 +377,23 @@ impl AlbumService {
 
         tx.commit().await?;
 
+        let mut resource_users = vec![auth.user.id];
         for album_user in dto
             .album_users
             .iter()
             .filter(|user| user.user_id != auth.user.id)
         {
+            resource_users.push(album_user.user_id);
             let _ = self
                 .jobs
                 .queue_notify_album_invite(&album_id, &album_user.user_id, &auth.user.name)
                 .await;
         }
+        self.websocket.emit_resource_event(
+            resource_users,
+            [Resource::albums()],
+            std::iter::empty::<String>(),
+        );
 
         self.get(auth, &album_id).await
     }
@@ -434,12 +442,25 @@ impl AlbumService {
         .execute(&self.db.pool)
         .await?;
 
+        let members = album::list_album_member_ids(&self.db.pool, id).await?;
+        self.websocket.emit_resource_event(
+            members,
+            [Resource::album(id)],
+            std::iter::empty::<String>(),
+        );
+
         self.get(auth, id).await
     }
 
     pub async fn delete(&self, auth: &AuthDto, id: &Uuid) -> Result<(), ErrorResp> {
         require_album_access(&self.db.pool, auth, id, Permission::AlbumDelete).await?;
+        let members = album::list_album_member_ids(&self.db.pool, id).await?;
         album::delete_album(&self.db.pool, id).await?;
+        self.websocket.emit_resource_event(
+            members,
+            [Resource::album_statistics()],
+            [Resource::album(id)],
+        );
         Ok(())
     }
 
@@ -516,6 +537,12 @@ impl AlbumService {
 
             self.notify_album_update(id, Some(&auth.user.id), true)
                 .await?;
+            let members = album::list_album_member_ids(&self.db.pool, id).await?;
+            self.websocket.emit_resource_event(
+                members,
+                [Resource::album(id)],
+                std::iter::empty::<String>(),
+            );
         }
 
         Ok(results)
@@ -587,6 +614,12 @@ impl AlbumService {
 
             self.notify_album_update(&album_id, Some(&auth.user.id), true)
                 .await?;
+            let members = album::list_album_member_ids(&self.db.pool, &album_id).await?;
+            self.websocket.emit_resource_event(
+                members,
+                [Resource::album(&album_id)],
+                std::iter::empty::<String>(),
+            );
         }
 
         Ok(AlbumsAddAssetsResponse {
@@ -669,6 +702,12 @@ impl AlbumService {
 
             // Websocket only — matches TS AlbumUpdate with empty recipientIds.
             self.notify_album_update(id, None, false).await?;
+            let members = album::list_album_member_ids(&self.db.pool, id).await?;
+            self.websocket.emit_resource_event(
+                members,
+                [Resource::album(id)],
+                std::iter::empty::<String>(),
+            );
         }
 
         Ok(results)
@@ -720,6 +759,13 @@ impl AlbumService {
                 .await;
         }
 
+        let members = album::list_album_member_ids(&self.db.pool, id).await?;
+        self.websocket.emit_resource_event(
+            members,
+            [Resource::album(id), Resource::album_statistics()],
+            std::iter::empty::<String>(),
+        );
+
         self.get(auth, id).await
     }
 
@@ -744,6 +790,12 @@ impl AlbumService {
         })?;
 
         album::update_album_user_role(&self.db.pool, id, user_id, role).await?;
+        let members = album::list_album_member_ids(&self.db.pool, id).await?;
+        self.websocket.emit_resource_event(
+            members,
+            [Resource::album(id)],
+            std::iter::empty::<String>(),
+        );
         Ok(())
     }
 
@@ -770,7 +822,13 @@ impl AlbumService {
             }
         }
 
+        let members = album::list_album_member_ids(&self.db.pool, id).await?;
         album::remove_album_user(&self.db.pool, id, user_id).await?;
+        self.websocket.emit_resource_event(
+            members,
+            [Resource::album(id), Resource::album_statistics()],
+            std::iter::empty::<String>(),
+        );
         Ok(())
     }
 

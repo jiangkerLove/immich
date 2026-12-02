@@ -13,11 +13,28 @@ pub struct PersonSchema {
 }
 
 impl PersonSchema {
-    pub async fn get(pool: &Pool<Postgres>) -> Result<Self, sqlx::Error> {
-        if let Some(variant) = CACHED_VARIANT.get() {
-            return Ok(Self { variant: *variant });
+    pub fn cached() -> Option<Self> {
+        CACHED_VARIANT
+            .get()
+            .copied()
+            .map(|variant| Self { variant })
+    }
+
+    /// Prefer after bootstrap / an earlier [`get`] warmed the cache (e.g. sync RR tx).
+    pub fn require_cached() -> Result<Self, sqlx::Error> {
+        Self::cached().ok_or_else(|| {
+            sqlx::Error::Protocol("PersonSchema not initialized before query".into())
+        })
+    }
+
+    pub async fn get<'e, E>(executor: E) -> Result<Self, sqlx::Error>
+    where
+        E: sqlx::Executor<'e, Database = Postgres>,
+    {
+        if let Some(schema) = Self::cached() {
+            return Ok(schema);
         }
-        let variant = detect_person_schema_variant(pool).await?;
+        let variant = detect_person_schema_variant(executor).await?;
         let _ = CACHED_VARIANT.set(variant);
         Ok(Self { variant })
     }

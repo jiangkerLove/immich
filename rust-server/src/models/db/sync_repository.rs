@@ -1,6 +1,6 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::{Value, json};
-use sqlx::{PgPool, Row};
+use sqlx::{Executor, Postgres, Row};
 use uuid::Uuid;
 
 use crate::models::db::person_schema::PersonSchema;
@@ -168,10 +168,13 @@ fn map_asset_exif_upsert(row: &sqlx::postgres::PgRow, update_id_col: &str) -> Sy
 // Album
 // ---------------------------------------------------------------------------
 
-pub async fn album_get_created_after(
-    pool: &PgPool,
+pub async fn album_get_created_after<'e, E>(
+    executor: E,
     options: &SyncCreatedAfterOptions,
-) -> Result<Vec<SyncCreatedAfter>, sqlx::Error> {
+) -> Result<Vec<SyncCreatedAfter>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.after_create_id {
         Some(after) => {
             sqlx::query(
@@ -185,7 +188,7 @@ pub async fn album_get_created_after(
             .bind(options.user_id)
             .bind(after)
             .bind(&options.now_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -199,7 +202,7 @@ pub async fn album_get_created_after(
             )
             .bind(options.user_id)
             .bind(&options.now_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -212,10 +215,13 @@ pub async fn album_get_created_after(
         .collect())
 }
 
-pub async fn album_get_deletes(
-    pool: &PgPool,
+pub async fn album_get_deletes<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncDelete>, sqlx::Error> {
+) -> Result<Vec<SyncDelete>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -231,7 +237,7 @@ pub async fn album_get_deletes(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -246,7 +252,7 @@ pub async fn album_get_deletes(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -259,10 +265,13 @@ pub async fn album_get_deletes(
         .collect())
 }
 
-pub async fn album_get_upserts(
-    pool: &PgPool,
+pub async fn album_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -288,7 +297,7 @@ pub async fn album_get_upserts(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -313,7 +322,7 @@ pub async fn album_get_upserts(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -335,13 +344,16 @@ pub async fn album_get_upserts(
         .collect())
 }
 
-pub async fn album_get_album_users(
-    pool: &PgPool,
+pub async fn album_get_album_users<'e, E>(
+    executor: E,
     album_id: &Uuid,
-) -> Result<Vec<AlbumUserRow>, sqlx::Error> {
+) -> Result<Vec<AlbumUserRow>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = sqlx::query(r#"SELECT "userId", role FROM "album_user" WHERE "albumId" = $1"#)
         .bind(album_id)
-        .fetch_all(pool)
+        .fetch_all(executor)
         .await?;
     Ok(rows
         .into_iter()
@@ -464,12 +476,15 @@ const ALBUM_ASSET_SELECT: &str = r#"
   CASE WHEN "asset"."ownerId" = $1 THEN "asset"."isFavorite" ELSE false END as "isFavorite"
 "#;
 
-pub async fn album_asset_get_backfill(
-    pool: &PgPool,
+pub async fn album_asset_get_backfill<'e, E>(
+    executor: E,
     options: &SyncBackfillOptions,
     album_id: &Uuid,
     user_id: &Uuid,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.after_update_id {
         Some(after) => {
             sqlx::query(&format!(
@@ -489,7 +504,7 @@ pub async fn album_asset_get_backfill(
             .bind(&options.before_update_id)
             .bind(after)
             .bind(album_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -508,7 +523,7 @@ pub async fn album_asset_get_backfill(
             .bind(&options.now_id)
             .bind(&options.before_update_id)
             .bind(album_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -518,11 +533,14 @@ pub async fn album_asset_get_backfill(
         .collect())
 }
 
-pub async fn album_asset_get_updates(
-    pool: &PgPool,
+pub async fn album_asset_get_updates<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
     create_checkpoint: &SyncAck,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(&format!(
@@ -543,7 +561,7 @@ pub async fn album_asset_get_updates(
             .bind(&ack.update_id)
             .bind(&create_checkpoint.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -563,7 +581,7 @@ pub async fn album_asset_get_updates(
             .bind(&options.now_id)
             .bind(&create_checkpoint.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -573,10 +591,13 @@ pub async fn album_asset_get_updates(
         .collect())
 }
 
-pub async fn album_asset_get_creates(
-    pool: &PgPool,
+pub async fn album_asset_get_creates<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(&format!(
@@ -595,7 +616,7 @@ pub async fn album_asset_get_creates(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -613,7 +634,7 @@ pub async fn album_asset_get_creates(
             .bind(&options.user_id)
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -655,11 +676,14 @@ const ASSET_EXIF_SELECT: &str = r#"
   "asset_exif"."fps"
 "#;
 
-pub async fn album_asset_exif_get_backfill(
-    pool: &PgPool,
+pub async fn album_asset_exif_get_backfill<'e, E>(
+    executor: E,
     options: &SyncBackfillOptions,
     album_id: &Uuid,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.after_update_id {
         Some(after) => {
             sqlx::query(&format!(
@@ -678,7 +702,7 @@ pub async fn album_asset_exif_get_backfill(
             .bind(&options.before_update_id)
             .bind(after)
             .bind(album_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -696,7 +720,7 @@ pub async fn album_asset_exif_get_backfill(
             .bind(&options.now_id)
             .bind(&options.before_update_id)
             .bind(album_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -706,11 +730,14 @@ pub async fn album_asset_exif_get_backfill(
         .collect())
 }
 
-pub async fn album_asset_exif_get_updates(
-    pool: &PgPool,
+pub async fn album_asset_exif_get_updates<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
     create_checkpoint: &SyncAck,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(&format!(
@@ -730,7 +757,7 @@ pub async fn album_asset_exif_get_updates(
             .bind(&ack.update_id)
             .bind(&create_checkpoint.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -749,7 +776,7 @@ pub async fn album_asset_exif_get_updates(
             .bind(&options.now_id)
             .bind(&create_checkpoint.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -759,10 +786,13 @@ pub async fn album_asset_exif_get_updates(
         .collect())
 }
 
-pub async fn album_asset_exif_get_creates(
-    pool: &PgPool,
+pub async fn album_asset_exif_get_creates<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(&format!(
@@ -781,7 +811,7 @@ pub async fn album_asset_exif_get_creates(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -799,7 +829,7 @@ pub async fn album_asset_exif_get_creates(
             ))
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -812,11 +842,14 @@ pub async fn album_asset_exif_get_creates(
 // Album to asset
 // ---------------------------------------------------------------------------
 
-pub async fn album_to_asset_get_backfill(
-    pool: &PgPool,
+pub async fn album_to_asset_get_backfill<'e, E>(
+    executor: E,
     options: &SyncBackfillOptions,
     album_id: &Uuid,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.after_update_id {
         Some(after) => {
             sqlx::query(
@@ -836,7 +869,7 @@ pub async fn album_to_asset_get_backfill(
             .bind(&options.before_update_id)
             .bind(after)
             .bind(album_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -855,7 +888,7 @@ pub async fn album_to_asset_get_backfill(
             .bind(&options.now_id)
             .bind(&options.before_update_id)
             .bind(album_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -871,10 +904,13 @@ pub async fn album_to_asset_get_backfill(
         .collect())
 }
 
-pub async fn album_to_asset_get_deletes(
-    pool: &PgPool,
+pub async fn album_to_asset_get_deletes<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncDelete>, sqlx::Error> {
+) -> Result<Vec<SyncDelete>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -894,7 +930,7 @@ pub async fn album_to_asset_get_deletes(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -913,7 +949,7 @@ pub async fn album_to_asset_get_deletes(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -929,10 +965,13 @@ pub async fn album_to_asset_get_deletes(
         .collect())
 }
 
-pub async fn album_to_asset_get_upserts(
-    pool: &PgPool,
+pub async fn album_to_asset_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -951,7 +990,7 @@ pub async fn album_to_asset_get_upserts(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -969,7 +1008,7 @@ pub async fn album_to_asset_get_upserts(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -989,11 +1028,14 @@ pub async fn album_to_asset_get_upserts(
 // Album user
 // ---------------------------------------------------------------------------
 
-pub async fn album_user_get_backfill(
-    pool: &PgPool,
+pub async fn album_user_get_backfill<'e, E>(
+    executor: E,
     options: &SyncBackfillOptions,
     album_id: &Uuid,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.after_update_id {
         Some(after) => {
             sqlx::query(
@@ -1014,7 +1056,7 @@ pub async fn album_user_get_backfill(
             .bind(&options.before_update_id)
             .bind(after)
             .bind(album_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -1034,7 +1076,7 @@ pub async fn album_user_get_backfill(
             .bind(&options.now_id)
             .bind(&options.before_update_id)
             .bind(album_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -1051,10 +1093,13 @@ pub async fn album_user_get_backfill(
         .collect())
 }
 
-pub async fn album_user_get_deletes(
-    pool: &PgPool,
+pub async fn album_user_get_deletes<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncDelete>, sqlx::Error> {
+) -> Result<Vec<SyncDelete>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -1074,7 +1119,7 @@ pub async fn album_user_get_deletes(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -1093,7 +1138,7 @@ pub async fn album_user_get_deletes(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -1109,10 +1154,13 @@ pub async fn album_user_get_deletes(
         .collect())
 }
 
-pub async fn album_user_get_upserts(
-    pool: &PgPool,
+pub async fn album_user_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -1135,7 +1183,7 @@ pub async fn album_user_get_upserts(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -1157,7 +1205,7 @@ pub async fn album_user_get_upserts(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -1178,10 +1226,13 @@ pub async fn album_user_get_upserts(
 // Asset
 // ---------------------------------------------------------------------------
 
-pub async fn asset_get_deletes(
-    pool: &PgPool,
+pub async fn asset_get_deletes<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncDelete>, sqlx::Error> {
+) -> Result<Vec<SyncDelete>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -1197,7 +1248,7 @@ pub async fn asset_get_deletes(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -1212,7 +1263,7 @@ pub async fn asset_get_deletes(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -1225,10 +1276,13 @@ pub async fn asset_get_deletes(
         .collect())
 }
 
-pub async fn asset_get_upserts(
-    pool: &PgPool,
+pub async fn asset_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -1264,7 +1318,7 @@ pub async fn asset_get_upserts(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -1299,7 +1353,7 @@ pub async fn asset_get_upserts(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -1313,10 +1367,13 @@ pub async fn asset_get_upserts(
 // Asset exif
 // ---------------------------------------------------------------------------
 
-pub async fn asset_exif_get_upserts(
-    pool: &PgPool,
+pub async fn asset_exif_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(&format!(
@@ -1334,7 +1391,7 @@ pub async fn asset_exif_get_upserts(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -1351,7 +1408,7 @@ pub async fn asset_exif_get_upserts(
             ))
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -1365,10 +1422,13 @@ pub async fn asset_exif_get_upserts(
 // Asset edit
 // ---------------------------------------------------------------------------
 
-pub async fn asset_edit_get_deletes(
-    pool: &PgPool,
+pub async fn asset_edit_get_deletes<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncDelete>, sqlx::Error> {
+) -> Result<Vec<SyncDelete>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -1385,7 +1445,7 @@ pub async fn asset_edit_get_deletes(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -1401,7 +1461,7 @@ pub async fn asset_edit_get_deletes(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -1414,10 +1474,13 @@ pub async fn asset_edit_get_deletes(
         .collect())
 }
 
-pub async fn asset_edit_get_upserts(
-    pool: &PgPool,
+pub async fn asset_edit_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -1439,7 +1502,7 @@ pub async fn asset_edit_get_upserts(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -1460,7 +1523,7 @@ pub async fn asset_edit_get_upserts(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -1483,10 +1546,13 @@ pub async fn asset_edit_get_upserts(
 // Asset face
 // ---------------------------------------------------------------------------
 
-pub async fn asset_face_get_deletes(
-    pool: &PgPool,
+pub async fn asset_face_get_deletes<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncDelete>, sqlx::Error> {
+) -> Result<Vec<SyncDelete>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -1503,7 +1569,7 @@ pub async fn asset_face_get_deletes(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -1519,7 +1585,7 @@ pub async fn asset_face_get_deletes(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -1532,11 +1598,14 @@ pub async fn asset_face_get_deletes(
         .collect())
 }
 
-pub async fn asset_face_get_upserts(
-    pool: &PgPool,
+pub async fn asset_face_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
-    let schema = PersonSchema::get(pool).await?;
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
+    let schema = PersonSchema::require_cached()?;
     let person_col = schema.sync_face_person_id_select("asset_face");
     let rows = match &options.ack {
         Some(ack) => {
@@ -1566,7 +1635,7 @@ pub async fn asset_face_get_upserts(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -1594,7 +1663,7 @@ pub async fn asset_face_get_upserts(
             ))
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -1624,10 +1693,13 @@ pub async fn asset_face_get_upserts(
 // Asset metadata
 // ---------------------------------------------------------------------------
 
-pub async fn asset_metadata_get_deletes(
-    pool: &PgPool,
+pub async fn asset_metadata_get_deletes<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncDelete>, sqlx::Error> {
+) -> Result<Vec<SyncDelete>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -1644,7 +1716,7 @@ pub async fn asset_metadata_get_deletes(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -1660,7 +1732,7 @@ pub async fn asset_metadata_get_deletes(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -1676,10 +1748,13 @@ pub async fn asset_metadata_get_deletes(
         .collect())
 }
 
-pub async fn asset_metadata_get_upserts(
-    pool: &PgPool,
+pub async fn asset_metadata_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -1696,7 +1771,7 @@ pub async fn asset_metadata_get_upserts(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -1712,7 +1787,7 @@ pub async fn asset_metadata_get_upserts(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -1733,10 +1808,13 @@ pub async fn asset_metadata_get_upserts(
 // Asset ocr
 // ---------------------------------------------------------------------------
 
-pub async fn asset_ocr_get_deletes(
-    pool: &PgPool,
+pub async fn asset_ocr_get_deletes<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncDelete>, sqlx::Error> {
+) -> Result<Vec<SyncDelete>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -1755,7 +1833,7 @@ pub async fn asset_ocr_get_deletes(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -1773,7 +1851,7 @@ pub async fn asset_ocr_get_deletes(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -1789,10 +1867,13 @@ pub async fn asset_ocr_get_deletes(
         .collect())
 }
 
-pub async fn asset_ocr_get_upserts(
-    pool: &PgPool,
+pub async fn asset_ocr_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -1823,7 +1904,7 @@ pub async fn asset_ocr_get_upserts(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -1853,7 +1934,7 @@ pub async fn asset_ocr_get_upserts(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -1884,10 +1965,13 @@ pub async fn asset_ocr_get_upserts(
 // Auth user
 // ---------------------------------------------------------------------------
 
-pub async fn auth_user_get_upserts(
-    pool: &PgPool,
+pub async fn auth_user_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -1916,7 +2000,7 @@ pub async fn auth_user_get_upserts(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -1944,7 +2028,7 @@ pub async fn auth_user_get_upserts(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -1977,10 +2061,13 @@ pub async fn auth_user_get_upserts(
 // Memory
 // ---------------------------------------------------------------------------
 
-pub async fn memory_get_deletes(
-    pool: &PgPool,
+pub async fn memory_get_deletes<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncDelete>, sqlx::Error> {
+) -> Result<Vec<SyncDelete>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -1996,7 +2083,7 @@ pub async fn memory_get_deletes(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -2011,7 +2098,7 @@ pub async fn memory_get_deletes(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -2024,10 +2111,13 @@ pub async fn memory_get_deletes(
         .collect())
 }
 
-pub async fn memory_get_upserts(
-    pool: &PgPool,
+pub async fn memory_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -2055,7 +2145,7 @@ pub async fn memory_get_upserts(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -2082,7 +2172,7 @@ pub async fn memory_get_upserts(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -2112,10 +2202,13 @@ pub async fn memory_get_upserts(
 // Memory to asset
 // ---------------------------------------------------------------------------
 
-pub async fn memory_to_asset_get_deletes(
-    pool: &PgPool,
+pub async fn memory_to_asset_get_deletes<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncDelete>, sqlx::Error> {
+) -> Result<Vec<SyncDelete>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -2133,7 +2226,7 @@ pub async fn memory_to_asset_get_deletes(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -2150,7 +2243,7 @@ pub async fn memory_to_asset_get_deletes(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -2166,10 +2259,13 @@ pub async fn memory_to_asset_get_deletes(
         .collect())
 }
 
-pub async fn memory_to_asset_get_upserts(
-    pool: &PgPool,
+pub async fn memory_to_asset_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -2189,7 +2285,7 @@ pub async fn memory_to_asset_get_upserts(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -2208,7 +2304,7 @@ pub async fn memory_to_asset_get_upserts(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -2228,10 +2324,13 @@ pub async fn memory_to_asset_get_upserts(
 // Partner
 // ---------------------------------------------------------------------------
 
-pub async fn partner_get_created_after(
-    pool: &PgPool,
+pub async fn partner_get_created_after<'e, E>(
+    executor: E,
     options: &SyncCreatedAfterOptions,
-) -> Result<Vec<SyncPartnerCreatedAfter>, sqlx::Error> {
+) -> Result<Vec<SyncPartnerCreatedAfter>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.after_create_id {
         Some(after) => {
             sqlx::query(
@@ -2247,7 +2346,7 @@ pub async fn partner_get_created_after(
             .bind(options.user_id)
             .bind(after)
             .bind(&options.now_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -2262,7 +2361,7 @@ pub async fn partner_get_created_after(
             )
             .bind(options.user_id)
             .bind(&options.now_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -2275,10 +2374,13 @@ pub async fn partner_get_created_after(
         .collect())
 }
 
-pub async fn partner_get_deletes(
-    pool: &PgPool,
+pub async fn partner_get_deletes<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncDelete>, sqlx::Error> {
+) -> Result<Vec<SyncDelete>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -2295,7 +2397,7 @@ pub async fn partner_get_deletes(
             .bind(&ack.update_id)
             .bind(options.user_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -2311,7 +2413,7 @@ pub async fn partner_get_deletes(
             .bind(&options.now_id)
             .bind(options.user_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -2327,10 +2429,13 @@ pub async fn partner_get_deletes(
         .collect())
 }
 
-pub async fn partner_get_upserts(
-    pool: &PgPool,
+pub async fn partner_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -2350,7 +2455,7 @@ pub async fn partner_get_upserts(
             .bind(&ack.update_id)
             .bind(options.user_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -2369,7 +2474,7 @@ pub async fn partner_get_upserts(
             .bind(&options.now_id)
             .bind(options.user_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -2412,11 +2517,14 @@ const PARTNER_ASSET_SELECT: &str = r#"
   $1 as "isFavorite"
 "#;
 
-pub async fn partner_asset_get_backfill(
-    pool: &PgPool,
+pub async fn partner_asset_get_backfill<'e, E>(
+    executor: E,
     options: &SyncBackfillOptions,
     partner_id: &Uuid,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.after_update_id {
         Some(after) => {
             sqlx::query(&format!(
@@ -2435,7 +2543,7 @@ pub async fn partner_asset_get_backfill(
             .bind(&options.before_update_id)
             .bind(after)
             .bind(partner_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -2453,7 +2561,7 @@ pub async fn partner_asset_get_backfill(
             .bind(&options.now_id)
             .bind(&options.before_update_id)
             .bind(partner_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -2463,10 +2571,13 @@ pub async fn partner_asset_get_backfill(
         .collect())
 }
 
-pub async fn partner_asset_get_deletes(
-    pool: &PgPool,
+pub async fn partner_asset_get_deletes<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncDelete>, sqlx::Error> {
+) -> Result<Vec<SyncDelete>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -2484,7 +2595,7 @@ pub async fn partner_asset_get_deletes(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -2501,7 +2612,7 @@ pub async fn partner_asset_get_deletes(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -2514,10 +2625,13 @@ pub async fn partner_asset_get_deletes(
         .collect())
 }
 
-pub async fn partner_asset_get_upserts(
-    pool: &PgPool,
+pub async fn partner_asset_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(&format!(
@@ -2536,7 +2650,7 @@ pub async fn partner_asset_get_upserts(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -2554,7 +2668,7 @@ pub async fn partner_asset_get_upserts(
             .bind(false)
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -2568,11 +2682,14 @@ pub async fn partner_asset_get_upserts(
 // Partner asset exif
 // ---------------------------------------------------------------------------
 
-pub async fn partner_asset_exif_get_backfill(
-    pool: &PgPool,
+pub async fn partner_asset_exif_get_backfill<'e, E>(
+    executor: E,
     options: &SyncBackfillOptions,
     partner_id: &Uuid,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.after_update_id {
         Some(after) => {
             sqlx::query(&format!(
@@ -2591,7 +2708,7 @@ pub async fn partner_asset_exif_get_backfill(
             .bind(&options.before_update_id)
             .bind(after)
             .bind(partner_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -2609,7 +2726,7 @@ pub async fn partner_asset_exif_get_backfill(
             .bind(&options.now_id)
             .bind(&options.before_update_id)
             .bind(partner_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -2619,10 +2736,13 @@ pub async fn partner_asset_exif_get_backfill(
         .collect())
 }
 
-pub async fn partner_asset_exif_get_upserts(
-    pool: &PgPool,
+pub async fn partner_asset_exif_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(&format!(
@@ -2643,7 +2763,7 @@ pub async fn partner_asset_exif_get_upserts(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -2663,7 +2783,7 @@ pub async fn partner_asset_exif_get_upserts(
             ))
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -2677,11 +2797,14 @@ pub async fn partner_asset_exif_get_upserts(
 // Partner stack
 // ---------------------------------------------------------------------------
 
-pub async fn partner_stack_get_backfill(
-    pool: &PgPool,
+pub async fn partner_stack_get_backfill<'e, E>(
+    executor: E,
     options: &SyncBackfillOptions,
     partner_id: &Uuid,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.after_update_id {
         Some(after) => {
             sqlx::query(
@@ -2704,7 +2827,7 @@ pub async fn partner_stack_get_backfill(
             .bind(&options.before_update_id)
             .bind(after)
             .bind(partner_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -2726,17 +2849,20 @@ pub async fn partner_stack_get_backfill(
             .bind(&options.now_id)
             .bind(&options.before_update_id)
             .bind(partner_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
     Ok(rows.into_iter().map(|row| map_stack_upsert(&row)).collect())
 }
 
-pub async fn partner_stack_get_deletes(
-    pool: &PgPool,
+pub async fn partner_stack_get_deletes<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncDelete>, sqlx::Error> {
+) -> Result<Vec<SyncDelete>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -2754,7 +2880,7 @@ pub async fn partner_stack_get_deletes(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -2771,7 +2897,7 @@ pub async fn partner_stack_get_deletes(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -2784,10 +2910,13 @@ pub async fn partner_stack_get_deletes(
         .collect())
 }
 
-pub async fn partner_stack_get_upserts(
-    pool: &PgPool,
+pub async fn partner_stack_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -2810,7 +2939,7 @@ pub async fn partner_stack_get_upserts(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -2832,7 +2961,7 @@ pub async fn partner_stack_get_upserts(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -2843,11 +2972,14 @@ pub async fn partner_stack_get_upserts(
 // Person
 // ---------------------------------------------------------------------------
 
-pub async fn person_get_deletes(
-    pool: &PgPool,
+pub async fn person_get_deletes<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncDelete>, sqlx::Error> {
-    let schema = PersonSchema::get(pool).await?;
+) -> Result<Vec<SyncDelete>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
+    let schema = PersonSchema::require_cached()?;
     let person_col = schema.audit_person_id_select();
     let rows = match &options.ack {
         Some(ack) => {
@@ -2864,7 +2996,7 @@ pub async fn person_get_deletes(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -2879,7 +3011,7 @@ pub async fn person_get_deletes(
             ))
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -2892,11 +3024,14 @@ pub async fn person_get_deletes(
         .collect())
 }
 
-pub async fn person_get_upserts(
-    pool: &PgPool,
+pub async fn person_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
-    let schema = PersonSchema::get(pool).await?;
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
+    let schema = PersonSchema::require_cached()?;
     let person_id = schema.person_id_as_id("");
     let rows = match &options.ack {
         Some(ack) => {
@@ -2923,7 +3058,7 @@ pub async fn person_get_upserts(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -2948,7 +3083,7 @@ pub async fn person_get_upserts(
             ))
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -2976,10 +3111,13 @@ pub async fn person_get_upserts(
 // Stack
 // ---------------------------------------------------------------------------
 
-pub async fn stack_get_deletes(
-    pool: &PgPool,
+pub async fn stack_get_deletes<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncDelete>, sqlx::Error> {
+) -> Result<Vec<SyncDelete>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -2995,7 +3133,7 @@ pub async fn stack_get_deletes(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -3010,7 +3148,7 @@ pub async fn stack_get_deletes(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -3023,10 +3161,13 @@ pub async fn stack_get_deletes(
         .collect())
 }
 
-pub async fn stack_get_upserts(
-    pool: &PgPool,
+pub async fn stack_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -3047,7 +3188,7 @@ pub async fn stack_get_upserts(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -3067,7 +3208,7 @@ pub async fn stack_get_upserts(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -3078,10 +3219,13 @@ pub async fn stack_get_upserts(
 // User
 // ---------------------------------------------------------------------------
 
-pub async fn user_get_deletes(
-    pool: &PgPool,
+pub async fn user_get_deletes<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncDelete>, sqlx::Error> {
+) -> Result<Vec<SyncDelete>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -3095,7 +3239,7 @@ pub async fn user_get_deletes(
             )
             .bind(&options.now_id)
             .bind(&ack.update_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -3108,7 +3252,7 @@ pub async fn user_get_deletes(
                 "#,
             )
             .bind(&options.now_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -3121,10 +3265,13 @@ pub async fn user_get_deletes(
         .collect())
 }
 
-pub async fn user_get_upserts(
-    pool: &PgPool,
+pub async fn user_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -3145,7 +3292,7 @@ pub async fn user_get_upserts(
             )
             .bind(&options.now_id)
             .bind(&ack.update_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -3165,7 +3312,7 @@ pub async fn user_get_upserts(
                 "#,
             )
             .bind(&options.now_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -3182,10 +3329,13 @@ pub async fn user_get_upserts(
 // User metadata
 // ---------------------------------------------------------------------------
 
-pub async fn user_metadata_get_deletes(
-    pool: &PgPool,
+pub async fn user_metadata_get_deletes<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncDelete>, sqlx::Error> {
+) -> Result<Vec<SyncDelete>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -3201,7 +3351,7 @@ pub async fn user_metadata_get_deletes(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -3216,7 +3366,7 @@ pub async fn user_metadata_get_deletes(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };
@@ -3232,10 +3382,13 @@ pub async fn user_metadata_get_deletes(
         .collect())
 }
 
-pub async fn user_metadata_get_upserts(
-    pool: &PgPool,
+pub async fn user_metadata_get_upserts<'e, E>(
+    executor: E,
     options: &SyncQueryOptions,
-) -> Result<Vec<SyncUpsert>, sqlx::Error> {
+) -> Result<Vec<SyncUpsert>, sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     let rows = match &options.ack {
         Some(ack) => {
             sqlx::query(
@@ -3251,7 +3404,7 @@ pub async fn user_metadata_get_upserts(
             .bind(&options.now_id)
             .bind(&ack.update_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
         None => {
@@ -3266,7 +3419,7 @@ pub async fn user_metadata_get_upserts(
             )
             .bind(&options.now_id)
             .bind(options.user_id)
-            .fetch_all(pool)
+            .fetch_all(executor)
             .await?
         }
     };

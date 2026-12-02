@@ -270,6 +270,10 @@ impl SyncService {
         let now_id = sync_checkpoint::get_now(&mut *tx)
             .await
             .map_err(ErrorResp::from)?;
+        // Warm person/face schema cache on this RR connection before entity queries.
+        crate::models::db::person_schema::PersonSchema::get(&mut *tx)
+            .await
+            .map_err(ErrorResp::from)?;
         let options = SyncQueryOptions {
             now_id: now_id.clone(),
             user_id: auth.user.id,
@@ -287,39 +291,46 @@ impl SyncService {
                 SYNC_REQUEST_PARTNER_ASSETS_V1 => self.sync_partner_assets_v1()?,
                 SYNC_REQUEST_ALBUM_ASSETS_V1 => self.sync_album_assets_v1()?,
                 SYNC_REQUEST_AUTH_USERS_V1 => {
-                    self.sync_auth_users_v1(&options, &mut lines, &checkpoint_map)
+                    self.sync_auth_users_v1(&mut tx, &options, &mut lines, &checkpoint_map)
                         .await?
                 }
                 SYNC_REQUEST_USERS_V1 => {
-                    self.sync_users_v1(&options, &mut lines, &checkpoint_map)
+                    self.sync_users_v1(&mut tx, &options, &mut lines, &checkpoint_map)
                         .await?
                 }
                 SYNC_REQUEST_PARTNERS_V1 => {
-                    self.sync_partners_v1(&options, &mut lines, &checkpoint_map)
+                    self.sync_partners_v1(&mut tx, &options, &mut lines, &checkpoint_map)
                         .await?
                 }
                 SYNC_REQUEST_ASSETS_V2 => {
-                    self.sync_assets_v2(&options, &mut lines, &checkpoint_map)
+                    self.sync_assets_v2(&mut tx, &options, &mut lines, &checkpoint_map)
                         .await?
                 }
                 SYNC_REQUEST_ASSET_EXIFS_V1 => {
-                    self.sync_asset_exifs_v1(&options, &mut lines, &checkpoint_map)
+                    self.sync_asset_exifs_v1(&mut tx, &options, &mut lines, &checkpoint_map)
                         .await?
                 }
                 SYNC_REQUEST_ASSET_EDITS_V1 => {
-                    self.sync_asset_edits_v1(&options, &mut lines, &checkpoint_map)
+                    self.sync_asset_edits_v1(&mut tx, &options, &mut lines, &checkpoint_map)
                         .await?
                 }
                 SYNC_REQUEST_PARTNER_ASSETS_V2 => {
-                    self.sync_partner_assets_v2(&options, &mut lines, &checkpoint_map, &session_id)
-                        .await?
+                    self.sync_partner_assets_v2(
+                        &mut tx,
+                        &options,
+                        &mut lines,
+                        &checkpoint_map,
+                        &session_id,
+                    )
+                    .await?
                 }
                 SYNC_REQUEST_ASSET_METADATA_V1 => {
-                    self.sync_asset_metadata_v1(&options, &mut lines, &checkpoint_map)
+                    self.sync_asset_metadata_v1(&mut tx, &options, &mut lines, &checkpoint_map)
                         .await?
                 }
                 SYNC_REQUEST_PARTNER_ASSET_EXIFS_V1 => {
                     self.sync_partner_asset_exifs_v1(
+                        &mut tx,
                         &options,
                         &mut lines,
                         &checkpoint_map,
@@ -328,27 +339,46 @@ impl SyncService {
                     .await?
                 }
                 SYNC_REQUEST_ALBUMS_V1 => {
-                    self.sync_albums_v1(&options, &mut lines, &checkpoint_map)
+                    self.sync_albums_v1(&mut tx, &options, &mut lines, &checkpoint_map)
                         .await?
                 }
                 SYNC_REQUEST_ALBUMS_V2 => {
-                    self.sync_albums_v2(&options, &mut lines, &checkpoint_map)
+                    self.sync_albums_v2(&mut tx, &options, &mut lines, &checkpoint_map)
                         .await?
                 }
                 SYNC_REQUEST_ALBUM_USERS_V1 => {
-                    self.sync_album_users_v1(&options, &mut lines, &checkpoint_map, &session_id)
-                        .await?
+                    self.sync_album_users_v1(
+                        &mut tx,
+                        &options,
+                        &mut lines,
+                        &checkpoint_map,
+                        &session_id,
+                    )
+                    .await?
                 }
                 SYNC_REQUEST_ALBUM_ASSETS_V2 => {
-                    self.sync_album_assets_v2(&options, &mut lines, &checkpoint_map, &session_id)
-                        .await?
+                    self.sync_album_assets_v2(
+                        &mut tx,
+                        &options,
+                        &mut lines,
+                        &checkpoint_map,
+                        &session_id,
+                    )
+                    .await?
                 }
                 SYNC_REQUEST_ALBUM_TO_ASSETS_V1 => {
-                    self.sync_album_to_assets_v1(&options, &mut lines, &checkpoint_map, &session_id)
-                        .await?
+                    self.sync_album_to_assets_v1(
+                        &mut tx,
+                        &options,
+                        &mut lines,
+                        &checkpoint_map,
+                        &session_id,
+                    )
+                    .await?
                 }
                 SYNC_REQUEST_ALBUM_ASSET_EXIFS_V1 => {
                     self.sync_album_asset_exifs_v1(
+                        &mut tx,
                         &options,
                         &mut lines,
                         &checkpoint_map,
@@ -357,35 +387,41 @@ impl SyncService {
                     .await?
                 }
                 SYNC_REQUEST_MEMORIES_V1 => {
-                    self.sync_memories_v1(&options, &mut lines, &checkpoint_map)
+                    self.sync_memories_v1(&mut tx, &options, &mut lines, &checkpoint_map)
                         .await?
                 }
                 SYNC_REQUEST_MEMORY_TO_ASSETS_V1 => {
-                    self.sync_memory_assets_v1(&options, &mut lines, &checkpoint_map)
+                    self.sync_memory_assets_v1(&mut tx, &options, &mut lines, &checkpoint_map)
                         .await?
                 }
                 SYNC_REQUEST_STACKS_V1 => {
-                    self.sync_stack_v1(&options, &mut lines, &checkpoint_map)
+                    self.sync_stack_v1(&mut tx, &options, &mut lines, &checkpoint_map)
                         .await?
                 }
                 SYNC_REQUEST_PARTNER_STACKS_V1 => {
-                    self.sync_partner_stack_v1(&options, &mut lines, &checkpoint_map, &session_id)
-                        .await?
+                    self.sync_partner_stack_v1(
+                        &mut tx,
+                        &options,
+                        &mut lines,
+                        &checkpoint_map,
+                        &session_id,
+                    )
+                    .await?
                 }
                 SYNC_REQUEST_PEOPLE_V1 => {
-                    self.sync_people_v1(&options, &mut lines, &checkpoint_map)
+                    self.sync_people_v1(&mut tx, &options, &mut lines, &checkpoint_map)
                         .await?
                 }
                 SYNC_REQUEST_ASSET_FACES_V2 => {
-                    self.sync_asset_faces_v2(&options, &mut lines, &checkpoint_map)
+                    self.sync_asset_faces_v2(&mut tx, &options, &mut lines, &checkpoint_map)
                         .await?
                 }
                 SYNC_REQUEST_USER_METADATA_V1 => {
-                    self.sync_user_metadata_v1(&options, &mut lines, &checkpoint_map)
+                    self.sync_user_metadata_v1(&mut tx, &options, &mut lines, &checkpoint_map)
                         .await?
                 }
                 SYNC_REQUEST_ASSET_OCR_V1 => {
-                    self.sync_asset_ocr_v1(&options, &mut lines, &checkpoint_map)
+                    self.sync_asset_ocr_v1(&mut tx, &options, &mut lines, &checkpoint_map)
                         .await?
                 }
                 _ => {}
@@ -414,6 +450,7 @@ impl SyncService {
 
     async fn upsert_backfill_checkpoint(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         session_id: &Uuid,
         sync_type: &str,
         create_id: &str,
@@ -423,7 +460,7 @@ impl SyncService {
             update_id: create_id.to_string(),
             extra_id: Some(COMPLETE_ID.to_string()),
         });
-        sync_checkpoint::upsert_all(&self.pool, session_id, &[(sync_type.to_string(), ack)])
+        sync_checkpoint::upsert_all(&mut **tx, session_id, &[(sync_type.to_string(), ack)])
             .await
             .map_err(ErrorResp::from)
     }
@@ -458,13 +495,14 @@ impl SyncService {
 
     async fn sync_auth_users_v1(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
     ) -> Result<(), ErrorResp> {
         let upsert_type = SYNC_ENTITY_AUTH_USER_V1;
         let upserts = auth_user_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -482,13 +520,14 @@ impl SyncService {
 
     async fn sync_users_v1(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
     ) -> Result<(), ErrorResp> {
         let delete_type = SYNC_ENTITY_USER_DELETE_V1;
         let deletes = user_get_deletes(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(delete_type)),
         )
         .await?;
@@ -498,7 +537,7 @@ impl SyncService {
 
         let upsert_type = SYNC_ENTITY_USER_V1;
         let upserts = user_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -516,13 +555,14 @@ impl SyncService {
 
     async fn sync_partners_v1(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
     ) -> Result<(), ErrorResp> {
         let delete_type = SYNC_ENTITY_PARTNER_DELETE_V1;
         let deletes = partner_get_deletes(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(delete_type)),
         )
         .await?;
@@ -532,7 +572,7 @@ impl SyncService {
 
         let upsert_type = SYNC_ENTITY_PARTNER_V1;
         let upserts = partner_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -544,13 +584,14 @@ impl SyncService {
 
     async fn sync_assets_v2(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
     ) -> Result<(), ErrorResp> {
         let delete_type = SYNC_ENTITY_ASSET_DELETE_V1;
         let deletes = asset_get_deletes(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(delete_type)),
         )
         .await?;
@@ -560,7 +601,7 @@ impl SyncService {
 
         let upsert_type = SYNC_ENTITY_ASSET_V2;
         let upserts = asset_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -572,6 +613,7 @@ impl SyncService {
 
     async fn sync_partner_assets_v2(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
@@ -579,7 +621,7 @@ impl SyncService {
     ) -> Result<(), ErrorResp> {
         let delete_type = SYNC_ENTITY_PARTNER_ASSET_DELETE_V1;
         let deletes = partner_asset_get_deletes(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(delete_type)),
         )
         .await?;
@@ -594,7 +636,7 @@ impl SyncService {
             user_id: options.user_id,
             after_create_id: backfill_checkpoint.map(|ack| ack.update_id.clone()),
         };
-        let partners = partner_get_created_after(&self.pool, &created_after_options).await?;
+        let partners = partner_get_created_after(&mut **tx, &created_after_options).await?;
 
         let upsert_type = SYNC_ENTITY_PARTNER_ASSET_V2;
         if let Some(upsert_checkpoint) = checkpoint_map.get(upsert_type) {
@@ -610,12 +652,9 @@ impl SyncService {
                     after_update_id: start_id,
                     before_update_id: end_id.clone(),
                 };
-                let backfill = partner_asset_get_backfill(
-                    &self.pool,
-                    &backfill_options,
-                    &partner.shared_by_id,
-                )
-                .await?;
+                let backfill =
+                    partner_asset_get_backfill(&mut **tx, &backfill_options, &partner.shared_by_id)
+                        .await?;
                 for upsert in backfill {
                     push_line(
                         lines,
@@ -628,12 +667,12 @@ impl SyncService {
                 push_entity_backfill_complete_ack(lines, backfill_type, &create_id);
             }
         } else if let Some(last) = partners.last() {
-            self.upsert_backfill_checkpoint(session_id, backfill_type, &last.create_id)
+            self.upsert_backfill_checkpoint(tx, session_id, backfill_type, &last.create_id)
                 .await?;
         }
 
         let upserts = partner_asset_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -645,13 +684,14 @@ impl SyncService {
 
     async fn sync_asset_exifs_v1(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
     ) -> Result<(), ErrorResp> {
         let upsert_type = SYNC_ENTITY_ASSET_EXIF_V1;
         let upserts = asset_exif_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -663,13 +703,14 @@ impl SyncService {
 
     async fn sync_asset_edits_v1(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
     ) -> Result<(), ErrorResp> {
         let delete_type = SYNC_ENTITY_ASSET_EDIT_DELETE_V1;
         let deletes = asset_edit_get_deletes(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(delete_type)),
         )
         .await?;
@@ -679,7 +720,7 @@ impl SyncService {
 
         let upsert_type = SYNC_ENTITY_ASSET_EDIT_V1;
         let upserts = asset_edit_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -691,6 +732,7 @@ impl SyncService {
 
     async fn sync_partner_asset_exifs_v1(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
@@ -703,7 +745,7 @@ impl SyncService {
             user_id: options.user_id,
             after_create_id: backfill_checkpoint.map(|ack| ack.update_id.clone()),
         };
-        let partners = partner_get_created_after(&self.pool, &created_after_options).await?;
+        let partners = partner_get_created_after(&mut **tx, &created_after_options).await?;
 
         let upsert_type = SYNC_ENTITY_PARTNER_ASSET_EXIF_V1;
         if let Some(upsert_checkpoint) = checkpoint_map.get(upsert_type) {
@@ -720,7 +762,7 @@ impl SyncService {
                     before_update_id: end_id.clone(),
                 };
                 let backfill = partner_asset_exif_get_backfill(
-                    &self.pool,
+                    &mut **tx,
                     &backfill_options,
                     &partner.shared_by_id,
                 )
@@ -737,12 +779,12 @@ impl SyncService {
                 push_entity_backfill_complete_ack(lines, backfill_type, &create_id);
             }
         } else if let Some(last) = partners.last() {
-            self.upsert_backfill_checkpoint(session_id, backfill_type, &last.create_id)
+            self.upsert_backfill_checkpoint(tx, session_id, backfill_type, &last.create_id)
                 .await?;
         }
 
         let upserts = partner_asset_exif_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -754,13 +796,14 @@ impl SyncService {
 
     async fn sync_albums_v1(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
     ) -> Result<(), ErrorResp> {
         let delete_type = SYNC_ENTITY_ALBUM_DELETE_V1;
         let deletes = album_get_deletes(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(delete_type)),
         )
         .await?;
@@ -770,7 +813,7 @@ impl SyncService {
 
         let upsert_type = SYNC_ENTITY_ALBUM_V1;
         let upserts = album_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -781,7 +824,7 @@ impl SyncService {
                 .and_then(|v| v.as_str())
                 .and_then(|s| Uuid::parse_str(s).ok())
                 .ok_or_else(|| ErrorResp::ServerError("Invalid album id".to_string()))?;
-            let album_users = album_get_album_users(&self.pool, &album_id).await?;
+            let album_users = album_get_album_users(&mut **tx, &album_id).await?;
             let album = album_sync_payload(&upsert.data);
             push_line(
                 lines,
@@ -796,13 +839,14 @@ impl SyncService {
 
     async fn sync_albums_v2(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
     ) -> Result<(), ErrorResp> {
         let delete_type = SYNC_ENTITY_ALBUM_DELETE_V1;
         let deletes = album_get_deletes(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(delete_type)),
         )
         .await?;
@@ -812,7 +856,7 @@ impl SyncService {
 
         let upsert_type = SYNC_ENTITY_ALBUM_V2;
         let upserts = album_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -830,6 +874,7 @@ impl SyncService {
 
     async fn sync_album_users_v1(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
@@ -837,7 +882,7 @@ impl SyncService {
     ) -> Result<(), ErrorResp> {
         let delete_type = SYNC_ENTITY_ALBUM_USER_DELETE_V1;
         let deletes = album_user_get_deletes(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(delete_type)),
         )
         .await?;
@@ -852,7 +897,7 @@ impl SyncService {
             user_id: options.user_id,
             after_create_id: backfill_checkpoint.map(|ack| ack.update_id.clone()),
         };
-        let albums = album_get_created_after(&self.pool, &created_after_options).await?;
+        let albums = album_get_created_after(&mut **tx, &created_after_options).await?;
 
         let upsert_type = SYNC_ENTITY_ALBUM_USER_V1;
         if let Some(upsert_checkpoint) = checkpoint_map.get(upsert_type) {
@@ -869,7 +914,7 @@ impl SyncService {
                     before_update_id: end_id.clone(),
                 };
                 let backfill =
-                    album_user_get_backfill(&self.pool, &backfill_options, &album.id).await?;
+                    album_user_get_backfill(&mut **tx, &backfill_options, &album.id).await?;
                 for upsert in backfill {
                     push_line(
                         lines,
@@ -882,12 +927,12 @@ impl SyncService {
                 push_entity_backfill_complete_ack(lines, backfill_type, &create_id);
             }
         } else if let Some(last) = albums.last() {
-            self.upsert_backfill_checkpoint(session_id, backfill_type, &last.create_id)
+            self.upsert_backfill_checkpoint(tx, session_id, backfill_type, &last.create_id)
                 .await?;
         }
 
         let upserts = album_user_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -899,6 +944,7 @@ impl SyncService {
 
     async fn sync_album_assets_v2(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
@@ -911,7 +957,7 @@ impl SyncService {
             user_id: options.user_id,
             after_create_id: backfill_checkpoint.map(|ack| ack.update_id.clone()),
         };
-        let albums = album_get_created_after(&self.pool, &created_after_options).await?;
+        let albums = album_get_created_after(&mut **tx, &created_after_options).await?;
 
         let update_type = SYNC_ENTITY_ALBUM_ASSET_UPDATE_V2;
         let create_type = SYNC_ENTITY_ALBUM_ASSET_CREATE_V2;
@@ -935,7 +981,7 @@ impl SyncService {
                     before_update_id: end_id.clone(),
                 };
                 let backfill = album_asset_get_backfill(
-                    &self.pool,
+                    &mut **tx,
                     &backfill_options,
                     &album.id,
                     &options.user_id,
@@ -953,13 +999,13 @@ impl SyncService {
                 push_entity_backfill_complete_ack(lines, backfill_type, &create_id);
             }
         } else if let Some(last) = albums.last() {
-            self.upsert_backfill_checkpoint(session_id, backfill_type, &last.create_id)
+            self.upsert_backfill_checkpoint(tx, session_id, backfill_type, &last.create_id)
                 .await?;
         }
 
         if let Some(create_checkpoint) = create_checkpoint {
             let updates = album_asset_get_updates(
-                &self.pool,
+                &mut **tx,
                 &with_ack(options, update_checkpoint),
                 create_checkpoint,
             )
@@ -970,7 +1016,7 @@ impl SyncService {
         }
 
         let creates =
-            album_asset_get_creates(&self.pool, &with_ack(options, create_checkpoint)).await?;
+            album_asset_get_creates(&mut **tx, &with_ack(options, create_checkpoint)).await?;
         let mut first = true;
         for upsert in creates {
             if first {
@@ -990,6 +1036,7 @@ impl SyncService {
 
     async fn sync_album_asset_exifs_v1(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
@@ -1002,7 +1049,7 @@ impl SyncService {
             user_id: options.user_id,
             after_create_id: backfill_checkpoint.map(|ack| ack.update_id.clone()),
         };
-        let albums = album_get_created_after(&self.pool, &created_after_options).await?;
+        let albums = album_get_created_after(&mut **tx, &created_after_options).await?;
 
         let update_type = SYNC_ENTITY_ALBUM_ASSET_EXIF_UPDATE_V1;
         let create_type = SYNC_ENTITY_ALBUM_ASSET_EXIF_CREATE_V1;
@@ -1026,7 +1073,7 @@ impl SyncService {
                     before_update_id: end_id.clone(),
                 };
                 let backfill =
-                    album_asset_exif_get_backfill(&self.pool, &backfill_options, &album.id).await?;
+                    album_asset_exif_get_backfill(&mut **tx, &backfill_options, &album.id).await?;
                 for upsert in backfill {
                     push_line(
                         lines,
@@ -1039,13 +1086,13 @@ impl SyncService {
                 push_entity_backfill_complete_ack(lines, backfill_type, &create_id);
             }
         } else if let Some(last) = albums.last() {
-            self.upsert_backfill_checkpoint(session_id, backfill_type, &last.create_id)
+            self.upsert_backfill_checkpoint(tx, session_id, backfill_type, &last.create_id)
                 .await?;
         }
 
         if create_checkpoint.is_some() {
             let updates = album_asset_exif_get_updates(
-                &self.pool,
+                &mut **tx,
                 &with_ack(options, upsert_checkpoint),
                 create_checkpoint.as_ref().unwrap(),
             )
@@ -1056,7 +1103,7 @@ impl SyncService {
         }
 
         let creates =
-            album_asset_exif_get_creates(&self.pool, &with_ack(options, create_checkpoint)).await?;
+            album_asset_exif_get_creates(&mut **tx, &with_ack(options, create_checkpoint)).await?;
         let mut first = true;
         for upsert in creates {
             if first {
@@ -1076,6 +1123,7 @@ impl SyncService {
 
     async fn sync_album_to_assets_v1(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
@@ -1083,7 +1131,7 @@ impl SyncService {
     ) -> Result<(), ErrorResp> {
         let delete_type = SYNC_ENTITY_ALBUM_TO_ASSET_DELETE_V1;
         let deletes = album_to_asset_get_deletes(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(delete_type)),
         )
         .await?;
@@ -1098,7 +1146,7 @@ impl SyncService {
             user_id: options.user_id,
             after_create_id: backfill_checkpoint.map(|ack| ack.update_id.clone()),
         };
-        let albums = album_get_created_after(&self.pool, &created_after_options).await?;
+        let albums = album_get_created_after(&mut **tx, &created_after_options).await?;
 
         let upsert_type = SYNC_ENTITY_ALBUM_TO_ASSET_V1;
         if let Some(upsert_checkpoint) = checkpoint_map.get(upsert_type) {
@@ -1115,7 +1163,7 @@ impl SyncService {
                     before_update_id: end_id.clone(),
                 };
                 let backfill =
-                    album_to_asset_get_backfill(&self.pool, &backfill_options, &album.id).await?;
+                    album_to_asset_get_backfill(&mut **tx, &backfill_options, &album.id).await?;
                 for upsert in backfill {
                     push_line(
                         lines,
@@ -1128,12 +1176,12 @@ impl SyncService {
                 push_entity_backfill_complete_ack(lines, backfill_type, &create_id);
             }
         } else if let Some(last) = albums.last() {
-            self.upsert_backfill_checkpoint(session_id, backfill_type, &last.create_id)
+            self.upsert_backfill_checkpoint(tx, session_id, backfill_type, &last.create_id)
                 .await?;
         }
 
         let upserts = album_to_asset_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -1145,13 +1193,14 @@ impl SyncService {
 
     async fn sync_memories_v1(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
     ) -> Result<(), ErrorResp> {
         let delete_type = SYNC_ENTITY_MEMORY_DELETE_V1;
         let deletes = memory_get_deletes(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(delete_type)),
         )
         .await?;
@@ -1161,7 +1210,7 @@ impl SyncService {
 
         let upsert_type = SYNC_ENTITY_MEMORY_V1;
         let upserts = memory_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -1173,13 +1222,14 @@ impl SyncService {
 
     async fn sync_memory_assets_v1(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
     ) -> Result<(), ErrorResp> {
         let delete_type = SYNC_ENTITY_MEMORY_TO_ASSET_DELETE_V1;
         let deletes = memory_to_asset_get_deletes(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(delete_type)),
         )
         .await?;
@@ -1189,7 +1239,7 @@ impl SyncService {
 
         let upsert_type = SYNC_ENTITY_MEMORY_TO_ASSET_V1;
         let upserts = memory_to_asset_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -1201,13 +1251,14 @@ impl SyncService {
 
     async fn sync_stack_v1(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
     ) -> Result<(), ErrorResp> {
         let delete_type = SYNC_ENTITY_STACK_DELETE_V1;
         let deletes = stack_get_deletes(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(delete_type)),
         )
         .await?;
@@ -1217,7 +1268,7 @@ impl SyncService {
 
         let upsert_type = SYNC_ENTITY_STACK_V1;
         let upserts = stack_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -1229,6 +1280,7 @@ impl SyncService {
 
     async fn sync_partner_stack_v1(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
@@ -1236,7 +1288,7 @@ impl SyncService {
     ) -> Result<(), ErrorResp> {
         let delete_type = SYNC_ENTITY_PARTNER_STACK_DELETE_V1;
         let deletes = partner_stack_get_deletes(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(delete_type)),
         )
         .await?;
@@ -1251,7 +1303,7 @@ impl SyncService {
             user_id: options.user_id,
             after_create_id: backfill_checkpoint.map(|ack| ack.update_id.clone()),
         };
-        let partners = partner_get_created_after(&self.pool, &created_after_options).await?;
+        let partners = partner_get_created_after(&mut **tx, &created_after_options).await?;
 
         let upsert_type = SYNC_ENTITY_PARTNER_STACK_V1;
         if let Some(upsert_checkpoint) = checkpoint_map.get(upsert_type) {
@@ -1267,12 +1319,9 @@ impl SyncService {
                     after_update_id: start_id,
                     before_update_id: end_id.clone(),
                 };
-                let backfill = partner_stack_get_backfill(
-                    &self.pool,
-                    &backfill_options,
-                    &partner.shared_by_id,
-                )
-                .await?;
+                let backfill =
+                    partner_stack_get_backfill(&mut **tx, &backfill_options, &partner.shared_by_id)
+                        .await?;
                 for upsert in backfill {
                     push_line(
                         lines,
@@ -1285,12 +1334,12 @@ impl SyncService {
                 push_entity_backfill_complete_ack(lines, backfill_type, &create_id);
             }
         } else if let Some(last) = partners.last() {
-            self.upsert_backfill_checkpoint(session_id, backfill_type, &last.create_id)
+            self.upsert_backfill_checkpoint(tx, session_id, backfill_type, &last.create_id)
                 .await?;
         }
 
         let upserts = partner_stack_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -1302,13 +1351,14 @@ impl SyncService {
 
     async fn sync_people_v1(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
     ) -> Result<(), ErrorResp> {
         let delete_type = SYNC_ENTITY_PERSON_DELETE_V1;
         let deletes = person_get_deletes(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(delete_type)),
         )
         .await?;
@@ -1318,7 +1368,7 @@ impl SyncService {
 
         let upsert_type = SYNC_ENTITY_PERSON_V1;
         let upserts = person_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -1330,13 +1380,14 @@ impl SyncService {
 
     async fn sync_asset_faces_v2(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
     ) -> Result<(), ErrorResp> {
         let delete_type = SYNC_ENTITY_ASSET_FACE_DELETE_V1;
         let deletes = asset_face_get_deletes(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(delete_type)),
         )
         .await?;
@@ -1346,7 +1397,7 @@ impl SyncService {
 
         let upsert_type = SYNC_ENTITY_ASSET_FACE_V2;
         let upserts = asset_face_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -1358,13 +1409,14 @@ impl SyncService {
 
     async fn sync_user_metadata_v1(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
     ) -> Result<(), ErrorResp> {
         let delete_type = SYNC_ENTITY_USER_METADATA_DELETE_V1;
         let deletes = user_metadata_get_deletes(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(delete_type)),
         )
         .await?;
@@ -1374,7 +1426,7 @@ impl SyncService {
 
         let upsert_type = SYNC_ENTITY_USER_METADATA_V1;
         let upserts = user_metadata_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -1386,13 +1438,14 @@ impl SyncService {
 
     async fn sync_asset_metadata_v1(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
     ) -> Result<(), ErrorResp> {
         let delete_type = SYNC_ENTITY_ASSET_METADATA_DELETE_V1;
         let deletes = asset_metadata_get_deletes(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(delete_type)),
         )
         .await?;
@@ -1402,7 +1455,7 @@ impl SyncService {
 
         let upsert_type = SYNC_ENTITY_ASSET_METADATA_V1;
         let upserts = asset_metadata_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;
@@ -1414,13 +1467,14 @@ impl SyncService {
 
     async fn sync_asset_ocr_v1(
         &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         options: &SyncQueryOptions,
         lines: &mut Vec<String>,
         checkpoint_map: &CheckpointMap,
     ) -> Result<(), ErrorResp> {
         let delete_type = SYNC_ENTITY_ASSET_OCR_DELETE_V1;
         let deletes = asset_ocr_get_deletes(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(delete_type)),
         )
         .await?;
@@ -1436,7 +1490,7 @@ impl SyncService {
 
         let upsert_type = SYNC_ENTITY_ASSET_OCR_V1;
         let upserts = asset_ocr_get_upserts(
-            &self.pool,
+            &mut **tx,
             &with_ack(options, checkpoint_map.get(upsert_type)),
         )
         .await?;

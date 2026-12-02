@@ -138,8 +138,16 @@ pub fn record_http_request(duration_ms: f64, status: u16) {
     .record(duration_ms / 1000.0);
 }
 
-pub fn record_job_finished(_queue: &str, _job_name: &str, _success: bool) {}
+/// Mirrors TS `JobComplete` → `immich.queues.{queue}.completed`.
+pub fn record_job_finished(queue: &str, _job_name: &str, _success: bool) {
+    if !job_metrics_enabled() {
+        return;
+    }
+    let name = metric_name(&format!("immich.queues.{}.completed", snake_case(queue)));
+    metrics::counter!(name).increment(1);
+}
 
+/// TS `JobStart` only bumps active (handled in `begin_job`); keep as no-op.
 pub fn record_job_started(_queue: &str, _job_name: &str) {}
 
 pub fn record_queue_started(queue: &str) {

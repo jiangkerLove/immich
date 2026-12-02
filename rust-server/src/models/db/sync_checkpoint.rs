@@ -28,11 +28,14 @@ where
     .await
 }
 
-pub async fn upsert_all(
-    pool: &PgPool,
+pub async fn upsert_all<'e, E>(
+    executor: E,
     session_id: &Uuid,
     items: &[(String, String)],
-) -> Result<(), sqlx::Error> {
+) -> Result<(), sqlx::Error>
+where
+    E: Executor<'e, Database = Postgres>,
+{
     if items.is_empty() {
         return Ok(());
     }
@@ -43,7 +46,7 @@ pub async fn upsert_all(
         b.push_bind(session_id).push_bind(sync_type).push_bind(ack);
     });
     builder.push(r#" ON CONFLICT ("sessionId", type) DO UPDATE SET ack = EXCLUDED.ack"#);
-    builder.build().execute(pool).await?;
+    builder.build().execute(executor).await?;
     Ok(())
 }
 

@@ -8,6 +8,7 @@ use crate::models::dto::auth::AuthDto;
 use crate::models::response::response::ErrorResp;
 use crate::service::access::require_assets_access;
 use crate::service::job::JobService;
+use crate::service::resource_paths::{Resource, asset_visibility_dependent_paths};
 use crate::service::websocket::WebSocketHub;
 use crate::utils::permission::require_permission;
 
@@ -43,6 +44,11 @@ impl TrashService {
         require_permission(auth, Permission::AssetDelete)?;
         let count = trash::empty_for_user(&self.pool, &auth.user.id).await?;
         if count > 0 {
+            self.websocket.emit_resource_event(
+                [auth.user.id],
+                [Resource::assets()],
+                std::iter::empty::<String>(),
+            );
             self.jobs.queue_asset_empty_trash().await?;
         }
         Ok(TrashResponse { count })
@@ -51,6 +57,15 @@ impl TrashService {
     pub async fn restore(&self, auth: &AuthDto) -> Result<TrashResponse, ErrorResp> {
         require_permission(auth, Permission::AssetDelete)?;
         let count = trash::restore_all_for_user(&self.pool, &auth.user.id).await?;
+        if count > 0 {
+            let mut changed = vec![Resource::assets()];
+            changed.extend(asset_visibility_dependent_paths());
+            self.websocket.emit_resource_event(
+                [auth.user.id],
+                changed,
+                std::iter::empty::<String>(),
+            );
+        }
         Ok(TrashResponse { count })
     }
 
@@ -68,6 +83,10 @@ impl TrashService {
 
         let ids: Vec<String> = dto.ids.iter().map(|id| id.to_string()).collect();
         self.websocket.emit_asset_restore(auth.user.id, ids);
+        let mut changed = vec![Resource::assets()];
+        changed.extend(asset_visibility_dependent_paths());
+        self.websocket
+            .emit_resource_event([auth.user.id], changed, std::iter::empty::<String>());
 
         Ok(TrashResponse {
             count: dto.ids.len() as u64,

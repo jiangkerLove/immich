@@ -76,6 +76,16 @@ impl ImageEffort {
             Self::Max => "6",
         }
     }
+
+    /// libjxl effort (parity with `native_core::io::Effort::jxl`).
+    fn jxl_effort(self) -> &'static str {
+        match self {
+            Self::Low => "3",
+            Self::Medium => "5",
+            Self::High => "7",
+            Self::Max => "9",
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1547,6 +1557,16 @@ async fn render_with_ffmpeg(
                 effort.webp_compression_level().into(),
             ]);
         }
+        "jxl" => {
+            args.extend([
+                "-c:v".into(),
+                "libjxl".into(),
+                "-q:v".into(),
+                quality.to_string(),
+                "-effort".into(),
+                effort.jxl_effort().into(),
+            ]);
+        }
         "jpeg" | "jpg" => {
             args.extend(["-q:v".into(), map_jpeg_quality(quality).to_string()]);
         }
@@ -1677,6 +1697,7 @@ fn write_resized(
             .save_with_format(output, ImageFormat::Png)
             .map_err(|err| err.to_string()),
         "webp" => encode_still_webp(&resized, output, quality, effort),
+        "jxl" => encode_still_jxl(&resized, output, quality, effort),
         _ => {
             let _ = quality;
             resized
@@ -1684,6 +1705,45 @@ fn write_resized(
                 .map_err(|err| err.to_string())
         }
     }
+}
+
+fn encode_still_jxl(
+    image: &DynamicImage,
+    output: &Path,
+    quality: u8,
+    effort: ImageEffort,
+) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+
+    let tmp = tempfile::NamedTempFile::new().map_err(|err| err.to_string())?;
+    image
+        .save_with_format(tmp.path(), ImageFormat::Png)
+        .map_err(|err| err.to_string())?;
+
+    let result = Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+        .arg(tmp.path())
+        .args([
+            "-c:v",
+            "libjxl",
+            "-q:v",
+            &quality.to_string(),
+            "-effort",
+            effort.jxl_effort(),
+        ])
+        .arg(output)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|err| format!("failed to run ffmpeg for jxl: {err}"))?;
+
+    if !result.status.success() {
+        return Err(format!(
+            "ffmpeg jxl encode failed: {}",
+            String::from_utf8_lossy(&result.stderr)
+        ));
+    }
+    Ok(())
 }
 
 fn encode_still_webp(

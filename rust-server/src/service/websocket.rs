@@ -241,6 +241,53 @@ impl WebSocketHub {
     pub fn emit_album_update(&self, user_id: Uuid, album_id: Uuid) {
         self.client_send("on_album_update", user_id.to_string(), album_id.to_string());
     }
+
+    /// Web query-cache invalidation (`ResourceEventV1`), mirrors TS `ResourceRepository.send`.
+    pub fn emit_resource_event(
+        &self,
+        user_ids: impl IntoIterator<Item = Uuid>,
+        changed: impl IntoIterator<Item = String>,
+        deleted: impl IntoIterator<Item = String>,
+    ) {
+        let mut seen_users = std::collections::HashSet::new();
+        let user_ids: Vec<Uuid> = user_ids
+            .into_iter()
+            .filter(|id| seen_users.insert(*id))
+            .collect();
+
+        let mut seen_changed = std::collections::HashSet::new();
+        let changed: Vec<String> = changed
+            .into_iter()
+            .filter(|p| !p.is_empty() && seen_changed.insert(p.clone()))
+            .collect();
+
+        let mut seen_deleted = std::collections::HashSet::new();
+        let deleted: Vec<String> = deleted
+            .into_iter()
+            .filter(|p| !p.is_empty() && seen_deleted.insert(p.clone()))
+            .collect();
+
+        if user_ids.is_empty() || (changed.is_empty() && deleted.is_empty()) {
+            return;
+        }
+
+        let payload = ResourceEventV1 {
+            changed,
+            deleted,
+            correlation_id: Uuid::new_v4().to_string(),
+        };
+        for user_id in user_ids {
+            self.client_send("ResourceEventV1", user_id.to_string(), payload.clone());
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ResourceEventV1 {
+    changed: Vec<String>,
+    deleted: Vec<String>,
+    correlation_id: String,
 }
 
 async fn auth_middleware<A: Adapter>(

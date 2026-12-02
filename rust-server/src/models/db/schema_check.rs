@@ -159,9 +159,12 @@ pub fn compare_migrations(expected: &[&str], applied: &[String]) -> Vec<Migratio
         .collect()
 }
 
-pub async fn detect_person_schema_variant(
-    pool: &Pool<Postgres>,
-) -> Result<PersonSchemaVariant, sqlx::Error> {
+pub async fn detect_person_schema_variant<'e, E>(
+    executor: E,
+) -> Result<PersonSchemaVariant, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = Postgres>,
+{
     let has_person_group: bool = sqlx::query_scalar(
         r#"
         SELECT EXISTS (
@@ -172,7 +175,7 @@ pub async fn detect_person_schema_variant(
         )
         "#,
     )
-    .fetch_one(pool)
+    .fetch_one(executor)
     .await?;
 
     Ok(if has_person_group {
