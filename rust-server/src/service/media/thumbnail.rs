@@ -19,7 +19,8 @@ use crate::service::media::edits::{
 };
 use crate::service::media::exiftool;
 use crate::service::media::ffmpeg_tonemap::{
-    VideoThumbnailStream, append_video_thumbnail_input_args, build_video_thumbnail_vf,
+    VideoThumbnailStream, append_video_thumbnail_input_args, build_still_thumbnail_vf,
+    build_video_thumbnail_vf, is_still_hdr,
 };
 use crate::service::media::visibility::{
     BoundingBox, FaceForVisibility, OcrForVisibility, asset_dimensions_from_exif,
@@ -332,7 +333,7 @@ impl ThumbnailService {
                 Err(err) => {
                     tracing::error!("person thumbnail decode failed for {person_id}: {err}");
                     (
-                        extract_with_ffmpeg(&input_path, Some(config.preview_size)).await?,
+                        extract_with_ffmpeg(&input_path, Some(config.preview_size), None).await?,
                         StillDecodeKind::VideoPreview,
                     )
                 }
@@ -347,7 +348,7 @@ impl ThumbnailService {
                 )
             } else {
                 (
-                    extract_with_ffmpeg(&data.original_path, None).await?,
+                    extract_with_ffmpeg(&data.original_path, None, None).await?,
                     StillDecodeKind::FfmpegAutorotated,
                 )
             }
@@ -357,7 +358,7 @@ impl ThumbnailService {
                 Err(err) => {
                     tracing::error!("person thumbnail decode failed for {person_id}: {err}");
                     (
-                        extract_with_ffmpeg(&input_path, Some(config.preview_size)).await?,
+                        extract_with_ffmpeg(&input_path, Some(config.preview_size), None).await?,
                         StillDecodeKind::FfmpegAutorotated,
                     )
                 }
@@ -741,24 +742,46 @@ impl ThumbnailService {
             return Ok(ThumbnailJobOutcome::Failed);
         }
 
-        let decoded = match self.decode_asset_image(asset, config, is_edited).await {
-            Ok(decoded) => decoded,
-            Err(err) => {
-                tracing::error!("image decode failed for {}, trying ffmpeg: {err}", asset.id);
-                let image = extract_with_ffmpeg(
-                    &asset.original_path,
-                    decode_limit_without_embedded(
-                        should_generate_fullsize(asset, config, is_edited),
-                        config.preview_size,
-                    ),
-                )
-                .await?;
-                let (width, height) = image.dimensions();
-                DecodedStill {
-                    image,
-                    embedded_jpeg: None,
-                    pre_edit_width: width,
-                    pre_edit_height: height,
+        let tonemap = self.load_ffmpeg_tonemap().await?;
+        let hdr_still = is_still_hdr(
+            asset.colorspace.as_deref(),
+            asset.profile_description.as_deref(),
+            asset.bits_per_sample,
+            asset.color_transfer,
+        ) && tonemap != "disabled";
+        let decode_size = decode_limit_without_embedded(
+            should_generate_fullsize(asset, config, is_edited),
+            config.preview_size,
+        );
+        let decoded = if hdr_still {
+            tracing::debug!(
+                "asset {} looks HDR; decoding still via ffmpeg tonemap={tonemap}",
+                asset.id
+            );
+            let image =
+                extract_with_ffmpeg(&asset.original_path, decode_size, Some(tonemap.as_str()))
+                    .await?;
+            let (width, height) = image.dimensions();
+            DecodedStill {
+                image,
+                embedded_jpeg: None,
+                pre_edit_width: width,
+                pre_edit_height: height,
+            }
+        } else {
+            match self.decode_asset_image(asset, config, is_edited).await {
+                Ok(decoded) => decoded,
+                Err(err) => {
+                    tracing::error!("image decode failed for {}, trying ffmpeg: {err}", asset.id);
+                    let image =
+                        extract_with_ffmpeg(&asset.original_path, decode_size, None).await?;
+                    let (width, height) = image.dimensions();
+                    DecodedStill {
+                        image,
+                        embedded_jpeg: None,
+                        pre_edit_width: width,
+                        pre_edit_height: height,
+                    }
                 }
             }
         };
@@ -993,6 +1016,7 @@ impl ThumbnailService {
             config.preview_effort,
             video_ctx.as_ref(),
             false,
+            None,
         )
         .await?;
         render_with_ffmpeg(
@@ -1004,6 +1028,7 @@ impl ThumbnailService {
             config.thumbnail_effort,
             video_ctx.as_ref(),
             false,
+            None,
         )
         .await?;
 
@@ -1068,6 +1093,7 @@ impl ThumbnailService {
                             should_generate_fullsize(asset, config, is_edited),
                             config.preview_size,
                         ),
+                        None,
                     )
                     .await?,
                     StillDecodeKind::FfmpegAutorotated,
@@ -1452,7 +1478,11 @@ fn should_use_embedded_preview(data: &[u8], target_size: u32) -> bool {
         .unwrap_or(false)
 }
 
-async fn extract_with_ffmpeg(input: &str, size: Option<u32>) -> Result<DynamicImage, String> {
+async fn extract_with_ffmpeg(
+    input: &str,
+    size: Option<u32>,
+    still_tonemap: Option<&str>,
+) -> Result<DynamicImage, String> {
     let temp = tempfile::Builder::new()
         .suffix(".png")
         .tempfile()
@@ -1467,6 +1497,7 @@ async fn extract_with_ffmpeg(input: &str, size: Option<u32>) -> Result<DynamicIm
         ImageEffort::Medium,
         None,
         true,
+        still_tonemap,
     )
     .await?;
     decode_image_path(temp_path.to_str().unwrap()).await
@@ -1504,6 +1535,7 @@ async fn render_with_ffmpeg(
     effort: ImageEffort,
     video: Option<&VideoThumbnailContext>,
     short_edge: bool,
+    still_tonemap: Option<&str>,
 ) -> Result<(), String> {
     StoragePaths::ensure_parent(output).map_err(|err| err.to_string())?;
 
@@ -1513,6 +1545,8 @@ async fn render_with_ffmpeg(
             &video.stream,
             size.unwrap_or(0),
         ))
+    } else if let Some(tonemap) = still_tonemap {
+        Some(build_still_thumbnail_vf(tonemap, size, short_edge))
     } else {
         size.map(|size| {
             if short_edge {

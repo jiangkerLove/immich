@@ -5,7 +5,10 @@ pub const COLOR_MATRIX_RESERVED: i16 = 3;
 pub const COLOR_TRANSFER_RESERVED: i16 = 0;
 
 pub fn is_hdr_color_transfer_i32(value: i32) -> bool {
-    matches!(value, COLOR_TRANSFER_SMPTE2084 | COLOR_TRANSFER_ARIB_STD_B67)
+    matches!(
+        value,
+        COLOR_TRANSFER_SMPTE2084 | COLOR_TRANSFER_ARIB_STD_B67
+    )
 }
 
 pub fn is_hdr_color_transfer_name(value: &str) -> bool {
@@ -13,8 +16,7 @@ pub fn is_hdr_color_transfer_name(value: &str) -> bool {
 }
 
 pub fn should_tone_map(tonemap: &str, color_transfer: Option<&str>) -> bool {
-    tonemap != "disabled"
-        && color_transfer.is_some_and(is_hdr_color_transfer_name)
+    tonemap != "disabled" && color_transfer.is_some_and(is_hdr_color_transfer_name)
 }
 
 pub fn should_tone_map_i32(tonemap: &str, color_transfer: i32) -> bool {
@@ -103,6 +105,65 @@ pub fn tonemap_opencl_qsv_chain(tonemap: &str) -> String {
     )
 }
 
+/// Heuristic for still HDR (PQ/HLG / wide-bit + HDR profile) when libvips is unavailable.
+pub fn is_still_hdr(
+    colorspace: Option<&str>,
+    profile_description: Option<&str>,
+    bits_per_sample: Option<i32>,
+    color_transfer: Option<i16>,
+) -> bool {
+    if color_transfer.is_some_and(|value| is_hdr_color_transfer_i32(value as i32)) {
+        return true;
+    }
+    let haystack = [colorspace, profile_description]
+        .into_iter()
+        .flatten()
+        .map(|value| value.to_ascii_lowercase())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if haystack.is_empty() {
+        return false;
+    }
+    let markers = [
+        "smpte2084",
+        "pq",
+        "hlg",
+        "arib-std-b67",
+        "bt2020",
+        "rec2020",
+        "hdr10",
+        "hdr",
+        "dolby",
+    ];
+    if markers.iter().any(|marker| haystack.contains(marker)) {
+        return true;
+    }
+    bits_per_sample.is_some_and(|bits| bits > 8)
+        && (haystack.contains("display p3")
+            || haystack.contains("prophoto")
+            || haystack.contains("adobe rgb"))
+}
+
+/// Still-image ffmpeg filter: scale + tonemapx (no video thumbnail select chain).
+pub fn build_still_thumbnail_vf(tonemap: &str, size: Option<u32>, short_edge: bool) -> String {
+    let mut filters = Vec::new();
+    if let Some(size) = size {
+        if short_edge {
+            filters.push(format!(
+                "scale=w=if(gte(iw\\,ih)\\,-1\\,min({size}\\,iw)):h=if(gte(iw\\,ih)\\,min({size}\\,ih)\\,-1)"
+            ));
+        } else {
+            filters.push(format!(
+                "scale={size}:{size}:force_original_aspect_ratio=decrease"
+            ));
+        }
+    }
+    if tonemap != "disabled" {
+        filters.push(tonemapx_filter(tonemap));
+    }
+    filters.join(",")
+}
+
 /// Video thumbnail filter chain aligned with NestJS `ThumbnailConfig.getFilterOptions`.
 pub fn build_video_thumbnail_vf(
     tonemap: &str,
@@ -171,7 +232,9 @@ mod tests {
         let joined = args.join(" ");
         assert!(joined.contains("-skip_frame"));
         assert!(joined.contains("-bsf:0"));
-        assert!(joined.contains("h264_metadata=colour_primaries=1:matrix_coefficients=1:transfer_characteristics=1"));
+        assert!(joined.contains(
+            "h264_metadata=colour_primaries=1:matrix_coefficients=1:transfer_characteristics=1"
+        ));
     }
 
     fn sample_stream() -> VideoThumbnailStream {
@@ -184,5 +247,35 @@ mod tests {
             color_matrix: 1,
             format_name: Some("mp4".into()),
         }
+    }
+
+    #[test]
+    fn still_hdr_detects_pq_profile_and_transfer() {
+        assert!(is_still_hdr(
+            Some("Rec. 2020"),
+            Some("HDR PQ"),
+            Some(10),
+            None
+        ));
+        assert!(is_still_hdr(
+            None,
+            None,
+            None,
+            Some(COLOR_TRANSFER_SMPTE2084 as i16)
+        ));
+        assert!(!is_still_hdr(
+            Some("sRGB"),
+            Some("sRGB IEC61966"),
+            Some(8),
+            None
+        ));
+    }
+
+    #[test]
+    fn still_thumbnail_vf_includes_tonemap() {
+        let vf = build_still_thumbnail_vf("hable", Some(250), true);
+        assert!(vf.contains("tonemapx=tonemap=hable"));
+        assert!(vf.contains("scale="));
+        assert!(!build_still_thumbnail_vf("disabled", Some(250), false).contains("tonemapx"));
     }
 }

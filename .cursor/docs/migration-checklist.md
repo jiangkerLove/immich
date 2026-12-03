@@ -5,7 +5,7 @@
 > 集成主线：`dev-rust`（你说的 rust-dev）  
 > 上游同步：`main`
 
-最后更新：2026-12-02（§3.1 P2：sync RR 实体行、job completed 计数、ResourceEventV1、JXL effort/encode；HDR/libvips 仍暂缓）  
+最后更新：2026-12-03（§3.1 P2 收尾：person/tag ResourceEventV1；静图 HDR 走 ffmpeg tonemap；gainmap/libvips FFI 仍暂缓）  
 Cursor 规则：根目录 `AGENTS.md`、`.cursor/rules/`（**进度与计划只写本文，rules 不重复抄表**）  
 交互审计面板：Cursor canvas `rust-migration-audit`
 
@@ -17,8 +17,8 @@ Cursor 规则：根目录 `AGENTS.md`、`.cursor/rules/`（**进度与计划只�
 |------|------|
 | **代码面** | HTTP 全领域、66 JobName、19 队列、媒体/库/同步/搜索 API、WS、HLS、sqlx baseline、CLI — **已到位** |
 | **切流路径** | **服务器**：空目录里放 `docker-compose.yml` + `.env`，`docker compose up -d`（不克隆仓库）。**本机 Docker**：`cd rust-server && docker compose up -d --build`。**不用 Docker**：`cargo run` + Vite。说明只维护在 `rust-server/README.md` |
-| **真正阻塞** | **C1 冒烟**（含新迁移上生产库）与 **C3 维护重启**；静图 HDR/libvips 仍暂缓 |
-| **下一步** | 重新打包部署跑迁移+冒烟（C1）→ 确认 C3；消化静图 HDR/libvips 或上游新 Kysely。 |
+| **真正阻塞** | **C1 冒烟**（含新迁移上生产库）与 **C3 维护重启** |
+| **下一步** | 重新打包部署跑迁移+冒烟（C1）→ 确认 C3；可选 gainmap/PQ-JXL 或上游新 Kysely。 |
 
 ---
 
@@ -141,7 +141,8 @@ Cursor 规则：根目录 `AGENTS.md`、`.cursor/rules/`（**进度与计划只�
 | P1 | Maintenance WS `MaintenanceStatusV1` on connect | ✅ |
 | P1 | `isFragmented` 检测/存储/remux；thumbnail `effort`→webp；face 读路径用 denormalized 列；请求日志脱敏 | ✅ |
 | P2 | job completed → `immich.queues.*.completed`；`ResourceEventV1`（album/asset/trash）；JXL encode + effort（ffmpeg libjxl） | ✅ |
-| P2 | 静图 HDR / libvips 色彩管理（PQ/gainmap）；person/tag 等更多 ResourceEvent 接线 | ⏳ |
+| P2 | `ResourceEventV1` person/tag 全写路径；静图 HDR 检测 → ffmpeg `tonemapx`（ICC 复制仍用 exiftool） | ✅ |
+| P2 | gainmap 保留/还原、PQ-JXL native、rs_vips/libvips FFI 像素色彩转换 | ⏳ |
 
 ### P0 / P1 / P3 — 历史代码项（已完成）
 
@@ -192,6 +193,7 @@ Cursor 规则：根目录 `AGENTS.md`、`.cursor/rules/`（**进度与计划只�
 | EXIF 自动打标 → AssetTagged | 手动 tag API 已可用；上游亦弱 |
 | PersonRecognized / AssetPersonV1 | 上游关闭 |
 | Nest `EventRepository` 全量复刻 | 直调 + Redis 少量频道已够 |
+| 静图 gainmap / PQ-JXL / rs_vips FFI | 已用 ffmpeg `tonemapx` 覆盖 HDR 预览；完整 native_core 色彩管线另开 |
 
 上表与当前上游 `server/` 的实现范围一致：算法在 ML 服务里，Search / Sync 的现有 SQL 已对照，`allowedHosts` 没有公开管理端点，`PersonRecognized` 在上游被注释，事件副作用是直接调用。
 
@@ -207,7 +209,7 @@ Cursor 规则：根目录 `AGENTS.md`、`.cursor/rules/`（**进度与计划只�
 | `on_server_version` / `on_new_release` | ✓ | ✓ | ✅ |
 | `AssetUploadReadyV2` / `AssetEditReadyV2` / `AppRestartV1` | ✓ | ✓ | ✅ |
 | **`on_album_update`** | ✓ | ✓ | ✅ |
-| **`ResourceEventV1`** | ✓ | ✓（album / asset update·bulk·delete / trash；路径助手 `resource_paths`） | ✅ |
+| **`ResourceEventV1`** | ✓ | ✓（album / asset / trash / person / tag；路径助手 `resource_paths`） | ✅ |
 | HLS server events（跨进程） | ✓ | ✓ Redis 六路；单进程本地 `PendingEvents` | ✅ |
 
 ---

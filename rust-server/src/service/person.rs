@@ -23,6 +23,8 @@ use crate::service::access::require_person_ids_access;
 use crate::service::album::{BulkIdErrorReason, BulkIdResponse};
 use crate::service::job::JobService;
 use crate::service::media::visibility::asset_dimensions_from_exif;
+use crate::service::resource_paths::Resource;
+use crate::service::websocket::WebSocketHub;
 use crate::utils::file_response::{CacheControl, FileResponse, file_response, guess_mime};
 use crate::utils::permission::require_permission;
 use crate::utils::query::parse_query_bool;
@@ -34,6 +36,7 @@ use crate::utils::transform::{
 pub struct PersonService {
     pool: PgPool,
     jobs: JobService,
+    websocket: WebSocketHub,
 }
 
 #[derive(Debug, Serialize)]
@@ -211,8 +214,12 @@ fn default_size() -> i64 {
 }
 
 impl PersonService {
-    pub fn new(pool: PgPool, jobs: JobService) -> Self {
-        Self { pool, jobs }
+    pub fn new(pool: PgPool, jobs: JobService, websocket: WebSocketHub) -> Self {
+        Self {
+            pool,
+            jobs,
+            websocket,
+        }
     }
 
     pub async fn get_all(
@@ -327,6 +334,11 @@ impl PersonService {
             color.as_deref(),
         )
         .await?;
+        self.websocket.emit_resource_event(
+            [auth.user.id],
+            [Resource::people(), Resource::search_person()],
+            std::iter::empty::<String>(),
+        );
         Ok(map_person(&row))
     }
 
@@ -382,6 +394,12 @@ impl PersonService {
                 .await?;
         }
 
+        self.websocket.emit_resource_event(
+            [auth.user.id],
+            [Resource::person(id), Resource::search_person()],
+            std::iter::empty::<String>(),
+        );
+
         Ok(map_person(&row))
     }
 
@@ -408,6 +426,14 @@ impl PersonService {
                 }),
             }
         }
+        // `update` already emits per person; also refresh the collection once.
+        if results.iter().any(|result| result.success) {
+            self.websocket.emit_resource_event(
+                [auth.user.id],
+                [Resource::people(), Resource::search_person()],
+                std::iter::empty::<String>(),
+            );
+        }
         Ok(results)
     }
 
@@ -418,10 +444,35 @@ impl PersonService {
     pub async fn delete_all(&self, auth: &AuthDto, dto: &BulkIdsReq) -> Result<(), ErrorResp> {
         require_permission(auth, Permission::PersonDelete)?;
         self.require_person_owner(auth, &dto.ids).await?;
+        let mut user_ids = vec![auth.user.id];
+        if let Ok(shares) = person_user::search_people_users(
+            &self.pool,
+            &auth.user.id,
+            &PersonUsersSearch {
+                person_id: None,
+                direction: None,
+                shared_by_id: Some(auth.user.id),
+                shared_with_id: None,
+                role: None,
+            },
+        )
+        .await
+        {
+            for share in shares {
+                if dto.ids.contains(&share.person_id) {
+                    user_ids.push(share.shared_with_id);
+                }
+            }
+        }
         self.unlink_people_thumbnails(&auth.user.id, &dto.ids)
             .await?;
         person::delete_for_owner(&self.pool, &auth.user.id, &dto.ids).await?;
         person::delete_empty_groups(&self.pool).await?;
+        self.websocket.emit_resource_event(
+            user_ids,
+            [Resource::search_person()],
+            dto.ids.iter().map(Resource::person),
+        );
         Ok(())
     }
 
@@ -471,6 +522,17 @@ impl PersonService {
             self.create_new_feature_photo(&auth.user.id, &change_feature_photo)
                 .await?;
         }
+
+        self.websocket.emit_resource_event(
+            [auth.user.id],
+            [Resource::people()],
+            std::iter::empty::<String>(),
+        );
+        self.websocket.emit_resource_event(
+            [auth.user.id],
+            [Resource::faces()],
+            std::iter::empty::<String>(),
+        );
 
         let person = self.find_or_fail(auth, target_id).await?;
         Ok(vec![person; dto.data.len()])
@@ -556,6 +618,29 @@ impl PersonService {
                 error: None,
                 error_message: None,
             });
+        }
+
+        if results.iter().any(|result| result.success) {
+            let deleted: Vec<String> = results
+                .iter()
+                .filter(|result| result.success)
+                .map(|result| Resource::person(&result.id))
+                .collect();
+            self.websocket.emit_resource_event(
+                [auth.user.id],
+                [Resource::people(), Resource::search_person()],
+                std::iter::empty::<String>(),
+            );
+            self.websocket.emit_resource_event(
+                [auth.user.id],
+                [Resource::faces()],
+                std::iter::empty::<String>(),
+            );
+            self.websocket.emit_resource_event(
+                [auth.user.id],
+                std::iter::empty::<String>(),
+                deleted,
+            );
         }
 
         Ok(results)
@@ -650,6 +735,17 @@ impl PersonService {
                 .await?;
         }
 
+        self.websocket.emit_resource_event(
+            [auth.user.id],
+            [Resource::person(&dto.person_id)],
+            std::iter::empty::<String>(),
+        );
+        self.websocket.emit_resource_event(
+            [auth.user.id],
+            [Resource::faces()],
+            std::iter::empty::<String>(),
+        );
+
         Ok(())
     }
 
@@ -717,6 +813,7 @@ impl PersonService {
                 .await?;
         }
 
+        let mut person_paths = vec![Resource::person(person_id)];
         if let Some(old_person_id) = face_row.person_id {
             if face::get_person_face_asset_id(&self.pool, &auth.user.id, &old_person_id).await?
                 == Some(*face_id)
@@ -724,7 +821,21 @@ impl PersonService {
                 self.create_new_feature_photo(&auth.user.id, &[old_person_id])
                     .await?;
             }
+            if old_person_id != *person_id {
+                person_paths.push(Resource::person(&old_person_id));
+            }
         }
+
+        self.websocket.emit_resource_event(
+            [auth.user.id],
+            person_paths,
+            std::iter::empty::<String>(),
+        );
+        self.websocket.emit_resource_event(
+            [auth.user.id],
+            [Resource::faces()],
+            std::iter::empty::<String>(),
+        );
 
         self.find_or_fail(auth, person_id).await
     }
@@ -738,11 +849,26 @@ impl PersonService {
         require_permission(auth, Permission::FaceDelete)?;
         self.require_face_owner(auth, face_id).await?;
 
+        let face_row = face::get_face_by_id(&self.pool, face_id, &auth.user.id).await?;
+
         if dto.force {
             face::delete_asset_face(&self.pool, face_id).await?;
         } else {
             face::soft_delete_asset_face(&self.pool, face_id).await?;
         }
+
+        if let Some(person_id) = face_row.and_then(|row| row.person_id) {
+            self.websocket.emit_resource_event(
+                [auth.user.id],
+                [Resource::person(&person_id)],
+                std::iter::empty::<String>(),
+            );
+        }
+        self.websocket.emit_resource_event(
+            [auth.user.id],
+            [Resource::faces()],
+            std::iter::empty::<String>(),
+        );
         Ok(())
     }
 
@@ -889,6 +1015,14 @@ impl PersonService {
             .await?;
         }
 
+        let mut user_ids = vec![auth.user.id];
+        user_ids.extend(dto.shared_with_ids.iter().copied());
+        self.websocket.emit_resource_event(
+            user_ids,
+            [Resource::people(), Resource::search_person()],
+            std::iter::empty::<String>(),
+        );
+
         Ok(())
     }
 
@@ -908,6 +1042,9 @@ impl PersonService {
             .collect();
         require_person_ids_access(&self.pool, auth, &access_ids, Permission::PersonUpdate).await?;
 
+        let mut user_ids = vec![auth.user.id];
+        user_ids.extend(dto.iter().map(|item| item.shared_with_id));
+
         let delete_items: Vec<PersonUserDeleteItem> = dto
             .iter()
             .map(|item| PersonUserDeleteItem {
@@ -917,6 +1054,11 @@ impl PersonService {
             .collect();
 
         person_user::delete_all(&self.pool, &auth.user.id, &delete_items).await?;
+        self.websocket.emit_resource_event(
+            user_ids,
+            [Resource::people(), Resource::search_person()],
+            std::iter::empty::<String>(),
+        );
         Ok(())
     }
 

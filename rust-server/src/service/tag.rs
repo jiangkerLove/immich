@@ -11,12 +11,15 @@ use crate::service::access::require_assets_access;
 use crate::service::album::{BulkIdErrorReason, BulkIdResponse, BulkIdsReq};
 use crate::service::db::DbService;
 use crate::service::job::JobService;
+use crate::service::resource_paths::Resource;
+use crate::service::websocket::WebSocketHub;
 use crate::utils::permission::require_permission;
 
 #[derive(Clone)]
 pub struct TagService {
     db: DbService,
     jobs: JobService,
+    websocket: WebSocketHub,
 }
 
 #[derive(Debug, FromRow, Clone)]
@@ -90,10 +93,11 @@ pub struct TagBulkAssetsResponse {
 }
 
 impl TagService {
-    pub fn new(pool: sqlx::PgPool, jobs: JobService) -> Self {
+    pub fn new(pool: sqlx::PgPool, jobs: JobService, websocket: WebSocketHub) -> Self {
         Self {
             db: DbService::new(pool),
             jobs,
+            websocket,
         }
     }
 
@@ -148,7 +152,7 @@ impl TagService {
             ));
         }
 
-        sqlx::query_as::<_, TagResponse>(
+        let tag = sqlx::query_as::<_, TagResponse>(
             r#"
                 INSERT INTO tag ("userId", color, value, "parentId")
                 VALUES ($1, $2, $3, $4)
@@ -162,7 +166,13 @@ impl TagService {
         .bind(dto.parent_id)
         .fetch_one(&self.db.pool)
         .await
-        .map_err(ErrorResp::from)
+        .map_err(ErrorResp::from)?;
+        self.websocket.emit_resource_event(
+            [auth.user.id],
+            [Resource::tags()],
+            std::iter::empty::<String>(),
+        );
+        Ok(tag)
     }
 
     pub async fn update(
@@ -179,7 +189,7 @@ impl TagService {
             None => (false, None),
         };
 
-        sqlx::query_as::<_, TagResponse>(
+        let tag = sqlx::query_as::<_, TagResponse>(
             r#"
                 UPDATE tag
                 SET value = $1,
@@ -195,7 +205,13 @@ impl TagService {
         .bind(id)
         .fetch_one(&self.db.pool)
         .await
-        .map_err(ErrorResp::from)
+        .map_err(ErrorResp::from)?;
+        self.websocket.emit_resource_event(
+            [auth.user.id],
+            [Resource::tag(id)],
+            std::iter::empty::<String>(),
+        );
+        Ok(tag)
     }
 
     pub async fn delete(&self, auth: &AuthDto, id: &Uuid) -> Result<(), ErrorResp> {
@@ -205,6 +221,11 @@ impl TagService {
             .bind(id)
             .execute(&self.db.pool)
             .await?;
+        self.websocket.emit_resource_event(
+            [auth.user.id],
+            std::iter::empty::<String>(),
+            [Resource::tag(id)],
+        );
         Ok(())
     }
 
@@ -273,6 +294,13 @@ impl TagService {
                 results.push(tag);
             }
         }
+        if !results.is_empty() {
+            self.websocket.emit_resource_event(
+                [auth.user.id],
+                [Resource::tags()],
+                std::iter::empty::<String>(),
+            );
+        }
         Ok(results)
     }
 
@@ -322,6 +350,13 @@ impl TagService {
             self.sync_asset_tags(&asset_id).await?;
             self.jobs.queue_sidecar_write(&asset_id).await?;
             self.trigger_asset_tagged(&auth.user.id, &asset_id).await;
+        }
+        if count > 0 {
+            self.websocket.emit_resource_event(
+                [auth.user.id],
+                [Resource::tags()],
+                std::iter::empty::<String>(),
+            );
         }
         Ok(TagBulkAssetsResponse { count })
     }
@@ -383,6 +418,13 @@ impl TagService {
                     error_message: None,
                 }),
             }
+        }
+        if results.iter().any(|result| result.success) {
+            self.websocket.emit_resource_event(
+                [auth.user.id],
+                [Resource::tag(tag_id)],
+                std::iter::empty::<String>(),
+            );
         }
         Ok(results)
     }
@@ -450,6 +492,13 @@ impl TagService {
                 error: None,
                 error_message: None,
             });
+        }
+        if results.iter().any(|result| result.success) {
+            self.websocket.emit_resource_event(
+                [auth.user.id],
+                [Resource::tag(tag_id)],
+                std::iter::empty::<String>(),
+            );
         }
         Ok(results)
     }

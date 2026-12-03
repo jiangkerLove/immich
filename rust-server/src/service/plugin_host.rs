@@ -227,7 +227,7 @@ impl HostContext {
             Err(value) => return value,
         };
 
-        match TagService::new(self.pool.clone(), self.jobs.clone())
+        match TagService::new(self.pool.clone(), self.jobs.clone(), self.websocket.clone())
             .bulk_tag_assets(&auth, &dto)
             .await
         {
