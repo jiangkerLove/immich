@@ -39,7 +39,6 @@ services:
       DB_HOSTNAME: database
       REDIS_HOSTNAME: redis
       IMMICH_MEDIA_LOCATION: /data
-      IMMICH_SERVER_PATH: /usr/src/app/server
       IMMICH_WEB_ROOT: /build/www
     ports:
       - "2283:2283"

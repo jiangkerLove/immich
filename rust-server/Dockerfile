@@ -41,20 +41,9 @@ RUN npm install --global corepack@latest && \
   corepack enable pnpm && \
   pnpm config set store-dir "$PNPM_HOME"
 
-FROM node-builder AS server-builder
-
-WORKDIR /usr/src/app
-COPY ./server ./server/
-COPY ./packages/sdk ./packages/sdk/
-COPY ./packages/plugin-sdk ./packages/plugin-sdk/
-RUN --mount=type=cache,id=pnpm-server,target=/buildcache/pnpm-store \
-  --mount=type=bind,source=package.json,target=package.json \
-  --mount=type=bind,source=.pnpmfile.cjs,target=.pnpmfile.cjs \
-  --mount=type=bind,source=pnpm-lock.yaml,target=pnpm-lock.yaml \
-  --mount=type=bind,source=pnpm-workspace.yaml,target=pnpm-workspace.yaml \
-  SHARP_IGNORE_GLOBAL_LIBVIPS=true pnpm --filter @immich/sdk --filter @immich/plugin-sdk --filter immich build && \
-  SHARP_FORCE_GLOBAL_LIBVIPS=true pnpm --filter immich --prod --no-optional deploy /output/server-pruned
-
+# Web UI only. Do NOT build the NestJS `server/` package here:
+# after upstream #33735 it requires `@immich/native-core` (napi + libvips),
+# which this image never runs — CMD is the Rust binary.
 FROM node-builder AS web-builder
 
 ARG BUILD_ID
@@ -78,7 +67,6 @@ WORKDIR /usr/src/app
 ENV NODE_ENV=production \
   NVIDIA_DRIVER_CAPABILITIES=all \
   NVIDIA_VISIBLE_DEVICES=all \
-  IMMICH_SERVER_PATH=/usr/src/app/server \
   IMMICH_WEB_ROOT=/build/www \
   DB_HOSTNAME=database \
   REDIS_HOSTNAME=redis \
@@ -92,7 +80,6 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/* \
   && command -v exiftool
 
-COPY --from=server-builder /output/server-pruned ./server
 COPY --from=web-builder /usr/src/app/web/build /build/www
 COPY --from=rust-builder /build/rust-server/target/release/rust-server /usr/local/bin/rust-server
 
