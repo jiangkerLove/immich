@@ -2,22 +2,21 @@ use std::sync::OnceLock;
 
 use sqlx::{Pool, Postgres};
 
-use super::schema_check::{PersonSchemaVariant, detect_person_schema_variant};
+use super::schema_check::{PersonSchemaVariant, detect_person_schema};
 
-static CACHED_VARIANT: OnceLock<PersonSchemaVariant> = OnceLock::new();
+static CACHED_SCHEMA: OnceLock<PersonSchema> = OnceLock::new();
 
 /// Runtime person/face schema compatibility layer for legacy vs cluster-groups databases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PersonSchema {
     pub variant: PersonSchemaVariant,
+    /// `asset_face."assetVisibility"` / `"assetDeletedAt"` from migration 2+.
+    pub has_face_asset_state: bool,
 }
 
 impl PersonSchema {
     pub fn cached() -> Option<Self> {
-        CACHED_VARIANT
-            .get()
-            .copied()
-            .map(|variant| Self { variant })
+        CACHED_SCHEMA.get().copied()
     }
 
     /// Prefer after bootstrap / an earlier [`get`] warmed the cache (e.g. sync RR tx).
@@ -34,14 +33,21 @@ impl PersonSchema {
         if let Some(schema) = Self::cached() {
             return Ok(schema);
         }
-        let variant = detect_person_schema_variant(executor).await?;
-        let _ = CACHED_VARIANT.set(variant);
-        Ok(Self { variant })
+        let (variant, has_face_asset_state) = detect_person_schema(executor).await?;
+        let schema = Self {
+            variant,
+            has_face_asset_state,
+        };
+        let _ = CACHED_SCHEMA.set(schema);
+        Ok(schema)
     }
 
     #[cfg(test)]
     pub fn for_variant(variant: PersonSchemaVariant) -> Self {
-        Self { variant }
+        Self {
+            variant,
+            has_face_asset_state: true,
+        }
     }
 
     pub fn is_cluster_groups(self) -> bool {
@@ -98,12 +104,23 @@ impl PersonSchema {
         }
     }
 
-    /// Denormalized asset state on `asset_face` (migration 2+), matching upstream person queries.
+    /// Timeline-visible face filter. Prefers denormalized `asset_face` columns (migration 2+);
+    /// falls back to joining `asset` when those columns were never applied (false bridge).
     pub fn asset_face_timeline_visible(&self, face_alias: &str) -> String {
-        let _ = self;
-        format!(
-            r#"{face_alias}."assetVisibility" = 'timeline'::asset_visibility_enum AND {face_alias}."assetDeletedAt" IS NULL"#
-        )
+        if self.has_face_asset_state {
+            format!(
+                r#"{face_alias}."assetVisibility" = 'timeline'::asset_visibility_enum AND {face_alias}."assetDeletedAt" IS NULL"#
+            )
+        } else {
+            format!(
+                r#"EXISTS (
+                    SELECT 1 FROM asset _afs
+                    WHERE _afs.id = {face_alias}."assetId"
+                      AND _afs.visibility = 'timeline'::asset_visibility_enum
+                      AND _afs."deletedAt" IS NULL
+                )"#
+            )
+        }
     }
 
     /// Join `person` to `asset_face` including owner scope (required on cluster-groups schema).
@@ -296,5 +313,24 @@ mod tests {
             groups.where_owner_and_id("person.", "$1", "$2"),
             r#"person."ownerId" = $1 AND person."personGroupId" = $2"#
         );
+    }
+
+    #[test]
+    fn timeline_visible_falls_back_without_denorm_columns() {
+        let denorm = PersonSchema {
+            variant: PersonSchemaVariant::ClusterGroups,
+            has_face_asset_state: true,
+        };
+        let denorm_sql = denorm.asset_face_timeline_visible("af");
+        assert!(denorm_sql.contains(r#"af."assetVisibility""#));
+
+        let fallback = PersonSchema {
+            variant: PersonSchemaVariant::ClusterGroups,
+            has_face_asset_state: false,
+        };
+        let fallback_sql = fallback.asset_face_timeline_visible("af");
+        assert!(fallback_sql.contains("EXISTS"));
+        assert!(fallback_sql.contains(r#"_afs.id = af."assetId""#));
+        assert!(!fallback_sql.contains(r#"af."assetVisibility""#));
     }
 }

@@ -70,6 +70,7 @@ pub async fn run(pool: &PgPool, env: &EnvDto) -> Result<(), MigrationError> {
         .map_err(|err| MigrationError::Failed(err.to_string()))?;
 
     ensure_core_schema(pool).await?;
+    repair_asset_face_asset_state_if_needed(pool).await?;
     let status = collect_status(pool).await?;
     print_status(&status);
     warn_kysely_ahead_of_lock(&status);
@@ -138,6 +139,134 @@ async fn ensure_core_schema(pool: &PgPool) -> Result<(), MigrationError> {
     Err(MigrationError::Failed(
         "core table \"asset\" missing after sqlx migrate — baseline did not initialize".into(),
     ))
+}
+
+/// Repair `asset_face` denormalized asset-state columns when sqlx v2 was bridged without DDL
+/// (coarse end-state heuristic) or kysely history claimed the migration without applying it.
+async fn repair_asset_face_asset_state_if_needed(pool: &PgPool) -> Result<(), MigrationError> {
+    if !table_exists(pool, "asset_face").await? {
+        return Ok(());
+    }
+    if column_exists(pool, "asset_face", "assetVisibility").await? {
+        return Ok(());
+    }
+
+    println!(
+        "database migrations: repairing missing asset_face asset-state columns \
+         (assetVisibility / assetDeletedAt / ownerId)"
+    );
+
+    sqlx::raw_sql(
+        r#"
+ALTER TABLE "asset_face" ADD COLUMN IF NOT EXISTS "ownerId" uuid;
+ALTER TABLE "asset_face" ADD COLUMN IF NOT EXISTS "assetVisibility" asset_visibility_enum;
+ALTER TABLE "asset_face" ADD COLUMN IF NOT EXISTS "assetDeletedAt" timestamp with time zone;
+
+CREATE OR REPLACE FUNCTION asset_face_set_asset_state()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    SELECT "ownerId", "visibility", "deletedAt"
+    INTO NEW."ownerId", NEW."assetVisibility", NEW."assetDeletedAt"
+    FROM asset
+    WHERE "id" = NEW."assetId"
+    FOR SHARE;
+    RETURN NEW;
+END
+$$;
+
+CREATE OR REPLACE FUNCTION asset_face_update_asset_state()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    UPDATE asset_face
+    SET "ownerId" = NEW."ownerId", "assetVisibility" = NEW."visibility", "assetDeletedAt" = NEW."deletedAt"
+    WHERE "assetId" = NEW."id";
+    RETURN NULL;
+END
+$$;
+
+DROP TRIGGER IF EXISTS asset_face_updated_at ON asset_face;
+DROP TRIGGER IF EXISTS "asset_face_updatedAt" ON "asset_face";
+CREATE OR REPLACE TRIGGER "asset_face_updatedAt"
+    BEFORE UPDATE ON "asset_face"
+    FOR EACH ROW
+    WHEN ((OLD."ownerId", OLD."assetVisibility", OLD."assetDeletedAt") IS NOT DISTINCT FROM (NEW."ownerId", NEW."assetVisibility", NEW."assetDeletedAt"))
+    EXECUTE FUNCTION updated_at();
+
+DROP TRIGGER IF EXISTS "asset_face_update_asset_state" ON "asset";
+CREATE OR REPLACE TRIGGER "asset_face_update_asset_state"
+    AFTER UPDATE ON "asset"
+    FOR EACH ROW
+    WHEN ((OLD."ownerId", OLD."visibility", OLD."deletedAt") IS DISTINCT FROM (NEW."ownerId", NEW."visibility", NEW."deletedAt"))
+    EXECUTE FUNCTION asset_face_update_asset_state();
+
+DROP TRIGGER IF EXISTS "asset_face_set_asset_state" ON "asset_face";
+CREATE OR REPLACE TRIGGER "asset_face_set_asset_state"
+    BEFORE INSERT ON "asset_face"
+    FOR EACH ROW
+    EXECUTE FUNCTION asset_face_set_asset_state();
+
+UPDATE "asset_face"
+SET
+    "ownerId" = "asset"."ownerId",
+    "assetVisibility" = "asset"."visibility",
+    "assetDeletedAt" = "asset"."deletedAt"
+FROM "asset"
+WHERE "asset"."id" = "asset_face"."assetId"
+  AND ("asset_face"."ownerId" IS NULL OR "asset_face"."assetVisibility" IS NULL);
+
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'asset_face'
+          AND column_name = 'ownerId'
+          AND is_nullable = 'YES'
+    ) AND NOT EXISTS (
+        SELECT 1 FROM asset_face
+        WHERE "ownerId" IS NULL OR "assetVisibility" IS NULL
+    ) THEN
+        ALTER TABLE "asset_face"
+            ALTER COLUMN "ownerId" SET NOT NULL,
+            ALTER COLUMN "assetVisibility" SET NOT NULL;
+    END IF;
+END
+$$;
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|err| MigrationError::Failed(format!("asset_face asset-state repair failed: {err}")))?;
+
+    if column_exists(pool, "asset_face", "personGroupId").await? {
+        sqlx::query(
+            r#"
+            CREATE INDEX IF NOT EXISTS "asset_face_personGroupId_ownerId_assetId_timeline_idx"
+                ON "asset_face" ("personGroupId", "ownerId", "assetId")
+                WHERE (
+                    "deletedAt" IS NULL
+                    AND "isVisible" IS TRUE
+                    AND "assetVisibility" = 'timeline'
+                    AND "assetDeletedAt" IS NULL
+                )
+            "#,
+        )
+        .execute(pool)
+        .await
+        .map_err(|err| {
+            MigrationError::Failed(format!("asset_face timeline index repair failed: {err}"))
+        })?;
+    }
+
+    let _ = sqlx::query(r#"ANALYZE "asset_face""#).execute(pool).await;
+
+    println!("database migrations: asset_face asset-state repair complete");
+    Ok(())
 }
 
 async fn collect_status(pool: &PgPool) -> Result<MigrationStatus, MigrationError> {
@@ -268,6 +397,9 @@ async fn bridge_incremental_if_kysely_already_applied(pool: &PgPool) -> Result<(
     let cluster_present = table_exists(pool, "cluster_group").await?;
     let workflow_log_present = table_exists(pool, "workflow_log").await?;
     let allowed_hosts_present = column_exists(pool, "plugin_method", "allowedHosts").await?;
+    // Required by sqlx v2 (`AddAssetFaceAssetState`). Without this, bridging v2 skips DDL
+    // and person/asset/search queries that filter on asset_face."assetVisibility" 500.
+    let face_asset_state_present = column_exists(pool, "asset_face", "assetVisibility").await?;
 
     let mut conn = pool
         .acquire()
@@ -291,9 +423,23 @@ async fn bridge_incremental_if_kysely_already_applied(pool: &PgPool) -> Result<(
 
         // End-state heuristic for DBs that already match a later sqlx version
         // without kysely_migrations rows (e.g. restored from a fused dump).
-        let end_state_present = cluster_present && workflow_log_present && allowed_hosts_present;
+        // Require face denorm columns so we never skip AddAssetFaceAssetState DDL.
+        let end_state_present = cluster_present
+            && workflow_log_present
+            && allowed_hosts_present
+            && face_asset_state_present;
 
         if !all_kysely_present && !end_state_present {
+            continue;
+        }
+
+        // Never bridge sqlx v2 without the face denorm columns — let Migrator run the
+        // idempotent DDL instead of recording success over a partial schema.
+        if coverage.sqlx_version == 2 && !face_asset_state_present {
+            println!(
+                "database migrations: sqlx v2 not bridged (asset_face.assetVisibility missing); \
+                 migrator will apply AddAssetFaceAssetState DDL"
+            );
             continue;
         }
 

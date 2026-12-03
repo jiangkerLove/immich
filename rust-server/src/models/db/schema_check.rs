@@ -165,24 +165,43 @@ pub async fn detect_person_schema_variant<'e, E>(
 where
     E: sqlx::Executor<'e, Database = Postgres>,
 {
-    let has_person_group: bool = sqlx::query_scalar(
+    Ok(detect_person_schema(executor).await?.0)
+}
+
+/// Detect person/face schema variant plus denormalized `asset_face` asset-state columns.
+pub async fn detect_person_schema<'e, E>(
+    executor: E,
+) -> Result<(PersonSchemaVariant, bool), sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = Postgres>,
+{
+    let row: (bool, bool) = sqlx::query_as(
         r#"
-        SELECT EXISTS (
-            SELECT 1
-            FROM information_schema.tables
-            WHERE table_schema = 'public'
-              AND table_name = 'person_group'
-        )
+        SELECT
+            EXISTS (
+                SELECT 1
+                FROM information_schema.tables
+                WHERE table_schema = 'public'
+                  AND table_name = 'person_group'
+            ),
+            EXISTS (
+                SELECT 1
+                FROM information_schema.columns
+                WHERE table_schema = 'public'
+                  AND table_name = 'asset_face'
+                  AND column_name = 'assetVisibility'
+            )
         "#,
     )
     .fetch_one(executor)
     .await?;
 
-    Ok(if has_person_group {
+    let variant = if row.0 {
         PersonSchemaVariant::ClusterGroups
     } else {
         PersonSchemaVariant::Legacy
-    })
+    };
+    Ok((variant, row.1))
 }
 
 pub async fn run(pool: &Pool<Postgres>) -> Result<SchemaCheckReport, sqlx::Error> {

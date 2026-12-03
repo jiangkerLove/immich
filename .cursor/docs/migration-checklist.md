@@ -5,7 +5,7 @@
 > 集成主线：`dev-rust`（你说的 rust-dev）  
 > 上游同步：`main`
 
-最后更新：2026-12-03（§3.1 P2 收尾：person/tag ResourceEventV1；静图 HDR 走 ffmpeg tonemap；gainmap/libvips FFI 仍暂缓）  
+最后更新：2026-12-03（C1 真库冒烟：`ee6e264ee` 上 people/asset GET/search 500，根因 `asset_face.assetVisibility` 未落地；本地已修 bridge/repair + SQL 回退，待推送重部署）  
 Cursor 规则：根目录 `AGENTS.md`、`.cursor/rules/`（**进度与计划只写本文，rules 不重复抄表**）  
 交互审计面板：Cursor canvas `rust-migration-audit`
 
@@ -17,8 +17,8 @@ Cursor 规则：根目录 `AGENTS.md`、`.cursor/rules/`（**进度与计划只�
 |------|------|
 | **代码面** | HTTP 全领域、66 JobName、19 队列、媒体/库/同步/搜索 API、WS、HLS、sqlx baseline、CLI — **已到位** |
 | **切流路径** | **服务器**：空目录里放 `docker-compose.yml` + `.env`，`docker compose up -d`（不克隆仓库）。**本机 Docker**：`cd rust-server && docker compose up -d --build`。**不用 Docker**：`cargo run` + Vite。说明只维护在 `rust-server/README.md` |
-| **真正阻塞** | **C1 冒烟**（含新迁移上生产库）与 **C3 维护重启** |
-| **下一步** | 重新打包部署跑迁移+冒烟（C1）→ 确认 C3；可选 gainmap/PQ-JXL 或上游新 Kysely。 |
+| **真正阻塞** | **C1 冒烟**（生产库缺 `asset_face` denorm 列 → people/asset/search 500；修复待部署）与 **C3 维护重启** |
+| **下一步** | 推送 asset_face 迁移 bridge/repair 修复 → 重部署 → 再冒烟 people/asset/search → C3；可选 gainmap/PQ-JXL。 |
 
 ---
 
@@ -119,8 +119,8 @@ Cursor 规则：根目录 `AGENTS.md`、`.cursor/rules/`（**进度与计划只�
 
 | # | 事项 | 说明 | 怎么做 |
 |---|------|------|--------|
-| C1 | **真实 compose 冒烟** | 单元测试不证明全链路 | `cd rust-server && docker compose up -d --build`；`rust-server/scripts/smoke.ps1`（登录→上传→缩略图→搜索；可选库扫描/备份） |
-| C2 | **现有库 schema 锁定** | sqlx `2_sync_main_kysely.sql` + lock 已吸收此前 12 条 ahead；**现有生产库**仍需跑迁移并 `migration-status` 验证 | 部署后 `immich-admin migration-status` / `schema-check`；确认无新的 Kysely ahead |
+| C1 | **真实 compose 冒烟** | `ee6e264ee` 上登录/上传/时间线/缩略图 OK；**people / asset GET / search.metadata / explore 500**（缺 `asset_face.assetVisibility`） | 先部署 bridge/repair 修复，再跑 `smoke.ps1`（登录→上传→缩略图→**搜索/people/asset**） |
+| C2 | **现有库 schema 锁定** | sqlx v2 曾被粗粒度 end-state **误 bridge**（有 cluster_group 等但无 face denorm）；本地已收紧 bridge + 启动 repair | 重部署后确认启动日志有 repair 或 migrator 应用 v2；`asset_face.assetVisibility` 存在 |
 | C3 | **维护模式重启链路** | CLI/UI 写 DB + Redis `AppRestart` 后 `exit(0)` | 确认 compose/k8s **restart policy** 能拉起进维护或退出维护 |
 
 > 三项通过后，可认为「日常可无缝切到 Rust 单进程后端」。
