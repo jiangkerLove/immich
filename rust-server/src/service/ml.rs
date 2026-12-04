@@ -1,10 +1,43 @@
 use std::path::Path;
+use std::time::Duration;
 
 use uuid::Uuid;
 
 use crate::models::db::smart_search;
 use crate::models::db::system_metadata::MachineLearningConfig;
 use crate::models::response::response::ErrorResp;
+
+/// Total request budget for `/predict` (includes cold model download/load).
+const ML_PREDICT_TIMEOUT: Duration = Duration::from_secs(180);
+/// Fail fast when the ML container is down or unreachable.
+const ML_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const ML_PING_TIMEOUT: Duration = Duration::from_secs(3);
+
+fn ml_http_client() -> Result<reqwest::Client, ErrorResp> {
+    reqwest::Client::builder()
+        .connect_timeout(ML_CONNECT_TIMEOUT)
+        .timeout(ML_PREDICT_TIMEOUT)
+        .build()
+        .map_err(|err| ErrorResp::ServerError(format!("Failed to build ML HTTP client: {err}")))
+}
+
+async fn ping_ml(client: &reqwest::Client, url: &str) -> Result<(), String> {
+    let endpoint = format!("{}/ping", url.trim_end_matches('/'));
+    let response = client
+        .get(&endpoint)
+        .timeout(ML_PING_TIMEOUT)
+        .send()
+        .await
+        .map_err(|err| format!("Machine learning ping to \"{url}\" failed: {err}"))?;
+    if response.status().is_success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Machine learning ping to \"{url}\" failed with status {}",
+            response.status()
+        ))
+    }
+}
 
 enum ClipPayload {
     Text(String),
@@ -204,9 +237,15 @@ async fn predict_image(
         .unwrap_or("image.jpg")
         .to_string();
 
-    let client = reqwest::Client::new();
+    let client = ml_http_client()?;
     let mut last_error = String::from("no machine learning URLs configured");
     for url in crate::service::ml_health::ordered_urls(&config.urls) {
+        if let Err(err) = ping_ml(&client, &url).await {
+            last_error = err;
+            tracing::warn!("{last_error}");
+            crate::service::ml_health::set_healthy(&url, false);
+            continue;
+        }
         let endpoint = format!("{}/predict", url.trim_end_matches('/'));
         let image_part = reqwest::multipart::Part::bytes(bytes.clone())
             .file_name(file_name.clone())
@@ -270,9 +309,15 @@ async fn predict_clip(
     entries: &str,
     payload: ClipPayload,
 ) -> Result<String, ErrorResp> {
-    let client = reqwest::Client::new();
+    let client = ml_http_client()?;
     let mut last_error = String::from("no machine learning URLs configured");
     for url in crate::service::ml_health::ordered_urls(&config.urls) {
+        if let Err(err) = ping_ml(&client, &url).await {
+            last_error = err;
+            tracing::warn!("{last_error}");
+            crate::service::ml_health::set_healthy(&url, false);
+            continue;
+        }
         let endpoint = format!("{}/predict", url.trim_end_matches('/'));
         let mut form = reqwest::multipart::Form::new().text("entries", entries.to_string());
         form = match &payload {

@@ -18,7 +18,7 @@ Cursor 规则：根目录 `AGENTS.md`、`.cursor/rules/`（**进度与计划只�
 | **代码面** | HTTP 全领域、66 JobName、19 队列、媒体/库/同步/搜索 API、WS、HLS、sqlx baseline、CLI — **已到位** |
 | **切流路径** | **服务器**：空目录里放 `docker-compose.yml` + `.env`，`docker compose up -d`（不克隆仓库）。**本机 Docker**：`cd rust-server && docker compose up -d --build`。**不用 Docker**：`cargo run` + Vite。说明只维护在 `rust-server/README.md` |
 | **真正阻塞** | **C3 维护重启**（`GET /api/admin/maintenance/status` 已通；需验证进出维护后进程自动拉起） |
-| **下一步** | 生产 compose 补 `MACHINE_LEARNING_MODEL_REVISION=v2` 并重建 ML 容器 → 再跑 smartSearch/face；然后 **C3**。 |
+| **下一步** | 生产 ML 容器必须带 `MACHINE_LEARNING_MODEL_REVISION=v2` 并 `up -d --force-recreate`；rust 侧已加 predict 超时/ping；然后 **C3**。 |
 
 ---
 
