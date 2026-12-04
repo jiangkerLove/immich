@@ -524,16 +524,9 @@ impl AlbumService {
 
         if !new_asset_ids.is_empty() {
             album::add_asset_ids(&self.db.pool, id, &new_asset_ids).await?;
-            album::touch_album_updated_at(&self.db.pool, id)
+            album::touch_album_and_ensure_thumbnail(&self.db.pool, id, &new_asset_ids[0])
                 .await
                 .map_err(ErrorResp::from)?;
-
-            let thumbnail = album::get_album_thumbnail_asset_id(&self.db.pool, id).await?;
-            if thumbnail.is_none() {
-                if let Some(first_id) = new_asset_ids.first() {
-                    album::set_album_thumbnail(&self.db.pool, id, first_id).await?;
-                }
-            }
 
             self.notify_album_update(id, Some(&auth.user.id), true)
                 .await?;
@@ -600,17 +593,10 @@ impl AlbumService {
             }
 
             album::add_asset_ids(&self.db.pool, &album_id, &not_present).await?;
-            album::touch_album_updated_at(&self.db.pool, &album_id)
+            album::touch_album_and_ensure_thumbnail(&self.db.pool, &album_id, &not_present[0])
                 .await
                 .map_err(ErrorResp::from)?;
             success = true;
-
-            let thumbnail = album::get_album_thumbnail_asset_id(&self.db.pool, &album_id).await?;
-            if thumbnail.is_none() {
-                if let Some(first_id) = not_present.first() {
-                    album::set_album_thumbnail(&self.db.pool, &album_id, first_id).await?;
-                }
-            }
 
             self.notify_album_update(&album_id, Some(&auth.user.id), true)
                 .await?;

@@ -88,10 +88,15 @@ pub async fn get_album_thumbnail_asset_id(
     pool: &PgPool,
     album_id: &Uuid,
 ) -> Result<Option<Uuid>, sqlx::Error> {
-    sqlx::query_scalar(r#"SELECT "albumThumbnailAssetId" FROM album WHERE id = $1"#)
-        .bind(album_id)
-        .fetch_optional(pool)
-        .await
+    // Column is nullable — decode as Option<Uuid>. `fetch_optional` alone would
+    // treat a present row with NULL as a Uuid decode error (500 on first album add).
+    Ok(sqlx::query_scalar::<_, Option<Uuid>>(
+        r#"SELECT "albumThumbnailAssetId" FROM album WHERE id = $1"#,
+    )
+    .bind(album_id)
+    .fetch_optional(pool)
+    .await?
+    .flatten())
 }
 
 pub async fn filter_asset_ids_in_album(
@@ -261,6 +266,27 @@ pub async fn touch_album_updated_at(pool: &PgPool, album_id: &Uuid) -> Result<()
         "#,
     )
     .bind(album_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Touch `updatedAt` and set thumbnail only when the album has none (TS addAssets update).
+pub async fn touch_album_and_ensure_thumbnail(
+    pool: &PgPool,
+    album_id: &Uuid,
+    fallback_thumbnail_id: &Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        r#"
+            UPDATE album
+            SET "updatedAt" = now(),
+                "albumThumbnailAssetId" = COALESCE("albumThumbnailAssetId", $2)
+            WHERE id = $1
+        "#,
+    )
+    .bind(album_id)
+    .bind(fallback_thumbnail_id)
     .execute(pool)
     .await?;
     Ok(())
