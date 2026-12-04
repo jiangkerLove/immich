@@ -205,6 +205,7 @@ async fn predict_image(
         .to_string();
 
     let client = reqwest::Client::new();
+    let mut last_error = String::from("no machine learning URLs configured");
     for url in crate::service::ml_health::ordered_urls(&config.urls) {
         let endpoint = format!("{}/predict", url.trim_end_matches('/'));
         let image_part = reqwest::multipart::Part::bytes(bytes.clone())
@@ -217,29 +218,38 @@ async fn predict_image(
 
         match client.post(&endpoint).multipart(form).send().await {
             Ok(response) if response.status().is_success() => {
-                if let Ok(body) = response.json::<serde_json::Value>().await {
-                    crate::service::ml_health::set_healthy(&url, true);
-                    return Ok(body);
+                match response.json::<serde_json::Value>().await {
+                    Ok(body) => {
+                        crate::service::ml_health::set_healthy(&url, true);
+                        return Ok(body);
+                    }
+                    Err(err) => {
+                        last_error =
+                            format!("Machine learning response from \"{url}\" was not JSON: {err}");
+                        tracing::warn!("{last_error}");
+                        crate::service::ml_health::set_healthy(&url, false);
+                    }
                 }
-                crate::service::ml_health::set_healthy(&url, false);
             }
             Ok(response) => {
-                tracing::warn!(
-                    "Machine learning request to \"{url}\" failed with status {}",
-                    response.status()
+                let status = response.status();
+                let body = response.text().await.unwrap_or_default();
+                let snippet: String = body.chars().take(300).collect();
+                last_error = format!(
+                    "Machine learning request to \"{url}\" failed with status {status}: {snippet}"
                 );
+                tracing::warn!("{last_error}");
                 crate::service::ml_health::set_healthy(&url, false);
             }
             Err(err) => {
-                tracing::warn!("Machine learning request to \"{url}\" failed: {err}");
+                last_error = format!("Machine learning request to \"{url}\" failed: {err}");
+                tracing::warn!("{last_error}");
                 crate::service::ml_health::set_healthy(&url, false);
             }
         }
     }
 
-    Err(ErrorResp::ServerError(
-        "Machine learning image prediction failed".to_string(),
-    ))
+    Err(ErrorResp::ServerError(last_error))
 }
 
 fn json_number_array(value: &serde_json::Value, key: &str) -> Vec<f32> {
@@ -261,6 +271,7 @@ async fn predict_clip(
     payload: ClipPayload,
 ) -> Result<String, ErrorResp> {
     let client = reqwest::Client::new();
+    let mut last_error = String::from("no machine learning URLs configured");
     for url in crate::service::ml_health::ordered_urls(&config.urls) {
         let endpoint = format!("{}/predict", url.trim_end_matches('/'));
         let mut form = reqwest::multipart::Form::new().text("entries", entries.to_string());
@@ -277,31 +288,45 @@ async fn predict_clip(
 
         match client.post(&endpoint).multipart(form).send().await {
             Ok(response) if response.status().is_success() => {
-                if let Ok(body) = response.json::<serde_json::Value>().await {
-                    if let Some(embedding) = extract_clip_embedding(&body) {
-                        crate::service::ml_health::set_healthy(&url, true);
-                        return Ok(smart_search::normalize_embedding(&embedding));
+                match response.json::<serde_json::Value>().await {
+                    Ok(body) => {
+                        if let Some(embedding) = extract_clip_embedding(&body) {
+                            crate::service::ml_health::set_healthy(&url, true);
+                            return Ok(smart_search::normalize_embedding(&embedding));
+                        }
+                        last_error = format!(
+                            "Machine learning response from \"{url}\" missing clip embedding: {body}"
+                        );
+                        tracing::warn!("{last_error}");
+                        crate::service::ml_health::set_healthy(&url, false);
+                    }
+                    Err(err) => {
+                        last_error =
+                            format!("Machine learning response from \"{url}\" was not JSON: {err}");
+                        tracing::warn!("{last_error}");
+                        crate::service::ml_health::set_healthy(&url, false);
                     }
                 }
-                crate::service::ml_health::set_healthy(&url, false);
             }
             Ok(response) => {
-                tracing::warn!(
-                    "Machine learning request to \"{url}\" failed with status {}",
-                    response.status()
+                let status = response.status();
+                let body = response.text().await.unwrap_or_default();
+                let snippet: String = body.chars().take(300).collect();
+                last_error = format!(
+                    "Machine learning request to \"{url}\" failed with status {status}: {snippet}"
                 );
+                tracing::warn!("{last_error}");
                 crate::service::ml_health::set_healthy(&url, false);
             }
             Err(err) => {
-                tracing::warn!("Machine learning request to \"{url}\" failed: {err}");
+                last_error = format!("Machine learning request to \"{url}\" failed: {err}");
+                tracing::warn!("{last_error}");
                 crate::service::ml_health::set_healthy(&url, false);
             }
         }
     }
 
-    Err(ErrorResp::ServerError(
-        "Machine learning CLIP encoding failed".to_string(),
-    ))
+    Err(ErrorResp::ServerError(last_error))
 }
 
 fn extract_clip_embedding(body: &serde_json::Value) -> Option<String> {

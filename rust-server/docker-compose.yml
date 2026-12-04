@@ -50,6 +50,10 @@ services:
       - model-cache:/cache
     env_file:
       - .env
+    environment:
+      # Match upstream docker/docker-compose.yml — default without this is `main` and
+      # breaks loading the release model's v2 cache layout.
+      MACHINE_LEARNING_MODEL_REVISION: v2
     restart: always
     healthcheck:
       disable: false
