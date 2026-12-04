@@ -68,7 +68,10 @@ pub async fn setup(pool: &PgPool) {
                 tick(&urls, timeout_ms, &state_for_task).await;
             }
         });
-        state.lock().expect("ml health mutex poisoned").interval_handle = Some(handle);
+        state
+            .lock()
+            .expect("ml health mutex poisoned")
+            .interval_handle = Some(handle);
     }
 
     tracing::info!(
@@ -94,6 +97,38 @@ pub fn is_healthy(url: &str) -> bool {
         .and_then(|state| state.lock().ok())
         .and_then(|guard| guard.healthy.get(url).copied())
         .unwrap_or(true)
+}
+
+/// Record predict/ping outcome so the next request prefers healthy URLs (TS `setHealthy`).
+pub fn set_healthy(url: &str, healthy: bool) {
+    let Some(state) = STATE.get() else {
+        return;
+    };
+    let Ok(mut guard) = state.lock() else {
+        return;
+    };
+    let previous = guard.healthy.insert(url.to_string(), healthy);
+    if previous != Some(healthy) {
+        tracing::info!(
+            "ml health: {url} is {}",
+            if healthy { "healthy" } else { "unhealthy" }
+        );
+    }
+}
+
+/// Healthy URLs first, then the rest — matches TS `MachineLearningRepository.predict` order.
+pub fn ordered_urls(urls: &[String]) -> Vec<String> {
+    let mut healthy = Vec::new();
+    let mut unhealthy = Vec::new();
+    for url in urls {
+        if is_healthy(url) {
+            healthy.push(url.clone());
+        } else {
+            unhealthy.push(url.clone());
+        }
+    }
+    healthy.extend(unhealthy);
+    healthy
 }
 
 async fn tick(urls: &[String], timeout_ms: u64, state: &Arc<Mutex<MlHealthState>>) {
@@ -141,4 +176,16 @@ pub fn log_level_from_config(env_level: Option<&str>, config: &Value) -> String 
     }
 
     json_str(&logging, &["level"], "log")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ordered_urls_keeps_input_when_health_unknown() {
+        let urls = vec!["http://a:3003".to_string(), "http://b:3003".to_string()];
+        // No health state initialized → all treated healthy, order preserved.
+        assert_eq!(ordered_urls(&urls), urls);
+    }
 }

@@ -115,10 +115,7 @@ pub async fn detect_faces(
     });
 
     let body = predict_image(config, image_path, &entries).await?;
-    let image_width = body
-        .get("imageWidth")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(0) as i32;
+    let image_width = body.get("imageWidth").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
     let image_height = body
         .get("imageHeight")
         .and_then(|v| v.as_i64())
@@ -208,7 +205,7 @@ async fn predict_image(
         .to_string();
 
     let client = reqwest::Client::new();
-    for url in &config.urls {
+    for url in crate::service::ml_health::ordered_urls(&config.urls) {
         let endpoint = format!("{}/predict", url.trim_end_matches('/'));
         let image_part = reqwest::multipart::Part::bytes(bytes.clone())
             .file_name(file_name.clone())
@@ -221,10 +218,22 @@ async fn predict_image(
         match client.post(&endpoint).multipart(form).send().await {
             Ok(response) if response.status().is_success() => {
                 if let Ok(body) = response.json::<serde_json::Value>().await {
+                    crate::service::ml_health::set_healthy(&url, true);
                     return Ok(body);
                 }
+                crate::service::ml_health::set_healthy(&url, false);
             }
-            _ => continue,
+            Ok(response) => {
+                tracing::warn!(
+                    "Machine learning request to \"{url}\" failed with status {}",
+                    response.status()
+                );
+                crate::service::ml_health::set_healthy(&url, false);
+            }
+            Err(err) => {
+                tracing::warn!("Machine learning request to \"{url}\" failed: {err}");
+                crate::service::ml_health::set_healthy(&url, false);
+            }
         }
     }
 
@@ -252,7 +261,7 @@ async fn predict_clip(
     payload: ClipPayload,
 ) -> Result<String, ErrorResp> {
     let client = reqwest::Client::new();
-    for url in &config.urls {
+    for url in crate::service::ml_health::ordered_urls(&config.urls) {
         let endpoint = format!("{}/predict", url.trim_end_matches('/'));
         let mut form = reqwest::multipart::Form::new().text("entries", entries.to_string());
         form = match &payload {
@@ -270,11 +279,23 @@ async fn predict_clip(
             Ok(response) if response.status().is_success() => {
                 if let Ok(body) = response.json::<serde_json::Value>().await {
                     if let Some(embedding) = extract_clip_embedding(&body) {
+                        crate::service::ml_health::set_healthy(&url, true);
                         return Ok(smart_search::normalize_embedding(&embedding));
                     }
                 }
+                crate::service::ml_health::set_healthy(&url, false);
             }
-            _ => continue,
+            Ok(response) => {
+                tracing::warn!(
+                    "Machine learning request to \"{url}\" failed with status {}",
+                    response.status()
+                );
+                crate::service::ml_health::set_healthy(&url, false);
+            }
+            Err(err) => {
+                tracing::warn!("Machine learning request to \"{url}\" failed: {err}");
+                crate::service::ml_health::set_healthy(&url, false);
+            }
         }
     }
 

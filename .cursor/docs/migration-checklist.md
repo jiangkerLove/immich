@@ -5,7 +5,7 @@
 > 集成主线：`dev-rust`（你说的 rust-dev）  
 > 上游同步：`main`
 
-最后更新：2026-12-04（C1：`d907735f2` 上 people/asset/search 已 200；续修 shared-links 列表 QueryBuilder、`/search/cities` 递归 CTE；ML/map 关是库内配置非缺代码；待推 C3）  
+最后更新：2026-12-04（C1：`d5c393d6e` shared-links/cities/people/search OK；已打开 ML/map；ML predict 对齐健康 URL 优先；C3 status 可读，完整进出维护待验证）  
 Cursor 规则：根目录 `AGENTS.md`、`.cursor/rules/`（**进度与计划只写本文，rules 不重复抄表**）  
 交互审计面板：Cursor canvas `rust-migration-audit`
 
@@ -17,8 +17,8 @@ Cursor 规则：根目录 `AGENTS.md`、`.cursor/rules/`（**进度与计划只�
 |------|------|
 | **代码面** | HTTP 全领域、66 JobName、19 队列、媒体/库/同步/搜索 API、WS、HLS、sqlx baseline、CLI — **已到位** |
 | **切流路径** | **服务器**：空目录里放 `docker-compose.yml` + `.env`，`docker compose up -d`（不克隆仓库）。**本机 Docker**：`cd rust-server && docker compose up -d --build`。**不用 Docker**：`cargo run` + Vite。说明只维护在 `rust-server/README.md` |
-| **真正阻塞** | **C3 维护重启**；C1 主体已过（续修 shared-links / cities 待部署）；生产库 `machineLearning.enabled=false` / `map.enabled=false` 需运维打开 |
-| **下一步** | 推送 shared-links + cities 修复并重部署冒烟 → **C3**；按需开启 ML/地图配置跑 P4 ML 流水线。 |
+| **真正阻塞** | **C3 维护重启**（`GET /api/admin/maintenance/status` 已通；需验证进出维护后进程自动拉起） |
+| **下一步** | 验证 C3 进出维护 + restart policy；观察 ML 首次拉模型后 smartSearch/faceDetection 是否完成（P4）。 |
 
 ---
 
@@ -119,9 +119,9 @@ Cursor 规则：根目录 `AGENTS.md`、`.cursor/rules/`（**进度与计划只�
 
 | # | 事项 | 说明 | 怎么做 |
 |---|------|------|--------|
-| C1 | **真实 compose 冒烟** | `d907735f2`：登录/上传/时间线/缩略图/people/asset/search/explore **OK**；续发现 **shared-links 列表 500**、**/search/cities 500**（本地已修） | 部署续修后跑 `smoke.ps1` + `GET /api/shared-links` + `GET /api/search/cities` |
+| C1 | **真实 compose 冒烟** | `d5c393d6e`：登录/上传/时间线/缩略图/people/asset/search/explore/shared-links/cities **OK**；已开 ML/map | 定期 `smoke.ps1`；ML 首次模型下载期间 smart search 可能长时间无响应 |
 | C2 | **现有库 schema 锁定** | face denorm repair 已随 `b2982480b` 上线；people/asset 恢复 | 启动日志无 drift；可选 `immich-admin migration-status` |
-| C3 | **维护模式重启链路** | CLI/UI 写 DB + Redis `AppRestart` 后 `exit(0)` | 确认 compose/k8s **restart policy** 能拉起进维护或退出维护 |
+| C3 | **维护模式重启链路** | `GET /api/admin/maintenance/status` → `{active:false}`；进出维护 + `AppRestart` 未在生产实测 | 低峰：`POST /api/admin/maintenance` 进/出，确认容器自动重启 |
 
 > 三项通过后，可认为「日常可无缝切到 Rust 单进程后端」。
 
