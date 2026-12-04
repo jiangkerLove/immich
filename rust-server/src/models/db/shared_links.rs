@@ -227,9 +227,12 @@ pub async fn list_for_user(
     user_id: &Uuid,
     search: &SharedLinkSearch,
 ) -> Result<Vec<SharedLinkRow>, sqlx::Error> {
+    // QueryBuilder placeholders must be inserted via push_bind — do not embed raw `$1`
+    // in pushed SQL (that produced `... NOT NULL)$1 ORDER BY` and 500'd the list API).
     let mut query = sqlx::QueryBuilder::new(SHARED_LINK_SELECT);
-    query.push(SHARED_LINK_VALID);
+    query.push(r#" WHERE sl."userId" = "#);
     query.push_bind(user_id);
+    query.push(r#" AND (sl.type = 'INDIVIDUAL' OR a.id IS NOT NULL)"#);
 
     if let Some(id) = search.id {
         query.push(r#" AND sl.id = "#);

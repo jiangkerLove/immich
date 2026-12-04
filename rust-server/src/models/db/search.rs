@@ -209,23 +209,12 @@ pub async fn get_assets_by_city_ids(
         return Ok(vec![]);
     }
 
+    // Parentheses around each UNION arm are required so ORDER BY / LIMIT are legal
+    // inside a recursive CTE (matches SearchRepository.getAssetsByCity).
     sqlx::query_scalar(
         r#"
             WITH RECURSIVE cte AS (
-                SELECT ae.city, ae."assetId" AS asset_id
-                FROM asset_exif ae
-                INNER JOIN asset ON asset.id = ae."assetId"
-                WHERE asset."ownerId" = ANY($1)
-                  AND asset.visibility = 'timeline'
-                  AND asset.type = 'IMAGE'
-                  AND asset."deletedAt" IS NULL
-                  AND ae.city IS NOT NULL
-                ORDER BY ae.city
-                LIMIT 1
-                UNION ALL
-                SELECT l.city, l.asset_id
-                FROM cte
-                INNER JOIN LATERAL (
+                (
                     SELECT ae.city, ae."assetId" AS asset_id
                     FROM asset_exif ae
                     INNER JOIN asset ON asset.id = ae."assetId"
@@ -234,10 +223,27 @@ pub async fn get_assets_by_city_ids(
                       AND asset.type = 'IMAGE'
                       AND asset."deletedAt" IS NULL
                       AND ae.city IS NOT NULL
-                      AND ae.city > cte.city
                     ORDER BY ae.city
                     LIMIT 1
-                ) l ON TRUE
+                )
+                UNION ALL
+                (
+                    SELECT l.city, l.asset_id
+                    FROM cte
+                    INNER JOIN LATERAL (
+                        SELECT ae.city, ae."assetId" AS asset_id
+                        FROM asset_exif ae
+                        INNER JOIN asset ON asset.id = ae."assetId"
+                        WHERE asset."ownerId" = ANY($1)
+                          AND asset.visibility = 'timeline'
+                          AND asset.type = 'IMAGE'
+                          AND asset."deletedAt" IS NULL
+                          AND ae.city IS NOT NULL
+                          AND ae.city > cte.city
+                        ORDER BY ae.city
+                        LIMIT 1
+                    ) l ON TRUE
+                )
             )
             SELECT asset.id
             FROM asset
